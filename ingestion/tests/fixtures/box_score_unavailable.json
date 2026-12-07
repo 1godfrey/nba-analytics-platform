@@ -1,0 +1,14 @@
+{
+  "data": {
+    "home": [],
+    "away": []
+  },
+  "meta": {
+    "box_available": false,
+    "players_returned": 0,
+    "players_unassigned": 0,
+    "box_first_written_at": null,
+    "box_last_updated_at": null,
+    "box_rows_revised": 0
+  }
+}

@@ -1,0 +1,71 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+rsa_key*
+.aws/
+credentials
+credentials.json
+.snowsql/
+snowflake*.json
+!snowflake*.example.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Local data (ingestion outputs, metadata, raw API payloads, quarantine)
+data/
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Terraform (.terraform.lock.hcl SHOULD be committed)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+*.tfvars
+*.tfvars.json
+!*.example.tfvars
+crash.log
+crash.*.log
+
+# dbt
+target/
+dbt_packages/
+profiles.yml
+.user.yml
+
+# Frontend
+node_modules/
+dist/
+.vercel/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db

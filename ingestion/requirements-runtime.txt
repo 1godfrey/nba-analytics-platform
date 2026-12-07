@@ -1,0 +1,8 @@
+# Runtime dependencies for the ingestion service (used by the Docker image).
+# Versions validated on Python 3.12.3 / Windows 11 on 2026-12-06.
+requests==2.34.2
+python-dotenv==1.2.4
+pydantic==2.14.4
+tenacity==9.2.1
+# IANA timezone database: required on Windows for zoneinfo("America/Chicago").
+tzdata==2026.6

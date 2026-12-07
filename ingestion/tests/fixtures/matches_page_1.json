@@ -1,0 +1,238 @@
+{
+  "data": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "sport": "basketball",
+      "archive_game_id": null,
+      "match_id": "00000000-0000-4000-8000-000000000001",
+      "league": "NBA",
+      "season": 2026,
+      "season_type": "Regular Season",
+      "game_date": "2026-12-05",
+      "kickoff_utc": "2026-12-06T03:00:00.000Z",
+      "time_precision": "timestamp",
+      "status": "finished",
+      "home": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "archive_team_id": null,
+        "name": "Testville Comets",
+        "short_name": "TVC",
+        "logo_url": "https://example.invalid/logo.png"
+      },
+      "away": {
+        "id": "10000000-0000-4000-8000-000000000002",
+        "archive_team_id": null,
+        "name": "Mockton Rivers",
+        "short_name": "MKR",
+        "logo_url": "https://example.invalid/logo.png"
+      },
+      "score": {
+        "home": "100",
+        "away": "110"
+      },
+      "linescore": {
+        "home": [
+          25,
+          25,
+          25,
+          25
+        ],
+        "away": [
+          25,
+          25,
+          25,
+          35
+        ]
+      },
+      "attendance": null,
+      "broadcast": null,
+      "round": null,
+      "has_odds": false,
+      "archive_stats": {
+        "home": {
+          "ast": 16,
+          "stl": 5,
+          "blk": 4,
+          "fg3m": 12,
+          "reb": 36,
+          "tov": 8,
+          "fgm": 38,
+          "ftm": 12
+        },
+        "away": {
+          "ast": 19,
+          "stl": 5,
+          "blk": 5,
+          "fg3m": 12,
+          "reb": 41,
+          "tov": 8,
+          "fgm": 42,
+          "ftm": 14
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "sport": "basketball",
+      "archive_game_id": null,
+      "match_id": "00000000-0000-4000-8000-000000000002",
+      "league": "NBA",
+      "season": 2026,
+      "season_type": "Regular Season",
+      "game_date": "2026-12-04",
+      "kickoff_utc": "2026-12-05T00:30:00.000Z",
+      "time_precision": "timestamp",
+      "status": "finished",
+      "home": {
+        "id": "10000000-0000-4000-8000-000000000003",
+        "archive_team_id": null,
+        "name": "Fixture City Owls",
+        "short_name": "FCO",
+        "logo_url": "https://example.invalid/logo.png"
+      },
+      "away": {
+        "id": "10000000-0000-4000-8000-000000000004",
+        "archive_team_id": null,
+        "name": "Stubport Pilots",
+        "short_name": "SBP",
+        "logo_url": "https://example.invalid/logo.png"
+      },
+      "score": {
+        "home": "100",
+        "away": "110"
+      },
+      "linescore": {
+        "home": [
+          25,
+          25,
+          25,
+          25
+        ],
+        "away": [
+          25,
+          25,
+          25,
+          35
+        ]
+      },
+      "attendance": null,
+      "broadcast": null,
+      "round": null,
+      "has_odds": false,
+      "archive_stats": {
+        "home": {
+          "ast": 16,
+          "stl": 5,
+          "blk": 4,
+          "fg3m": 12,
+          "reb": 36,
+          "tov": 8,
+          "fgm": 38,
+          "ftm": 12
+        },
+        "away": {
+          "ast": 19,
+          "stl": 5,
+          "blk": 5,
+          "fg3m": 12,
+          "reb": 41,
+          "tov": 8,
+          "fgm": 42,
+          "ftm": 14
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "sport": "basketball",
+      "archive_game_id": null,
+      "match_id": "00000000-0000-4000-8000-000000000003",
+      "league": "NBA",
+      "season": 2026,
+      "season_type": "Regular Season",
+      "game_date": "2026-12-03",
+      "kickoff_utc": "2026-12-04T01:00:00.000Z",
+      "time_precision": "timestamp",
+      "status": "finished",
+      "home": {
+        "id": "10000000-0000-4000-8000-000000000005",
+        "archive_team_id": null,
+        "name": "Sampleburg Bears",
+        "short_name": "SBB",
+        "logo_url": "https://example.invalid/logo.png"
+      },
+      "away": {
+        "id": "10000000-0000-4000-8000-000000000006",
+        "archive_team_id": null,
+        "name": "Dummy Bay Gulls",
+        "short_name": "DBG",
+        "logo_url": "https://example.invalid/logo.png"
+      },
+      "score": {
+        "home": "100",
+        "away": "110"
+      },
+      "linescore": {
+        "home": [
+          25,
+          25,
+          25,
+          25
+        ],
+        "away": [
+          25,
+          25,
+          25,
+          35
+        ]
+      },
+      "attendance": null,
+      "broadcast": null,
+      "round": null,
+      "has_odds": false,
+      "archive_stats": {
+        "home": {
+          "ast": 16,
+          "stl": 5,
+          "blk": 4,
+          "fg3m": 12,
+          "reb": 36,
+          "tov": 8,
+          "fgm": 38,
+          "ftm": 12
+        },
+        "away": {
+          "ast": 19,
+          "stl": 5,
+          "blk": 5,
+          "fg3m": 12,
+          "reb": 41,
+          "tov": 8,
+          "fgm": 42,
+          "ftm": 14
+        }
+      }
+    }
+  ],
+  "pagination": {
+    "total": 5,
+    "limit": 3,
+    "offset": 0
+  },
+  "meta": {
+    "source_precedence": {
+      "key": "canonical_game_id",
+      "rule": "synthetic fixture"
+    },
+    "date_filter_precision": "date filters on the NBA-local game_date.",
+    "migration": {
+      "preferred": "/v1/matches?league=nba",
+      "legacy_routes": [
+        "/v1/nba/games"
+      ],
+      "legacy_supported_through": "2027-03-31"
+    },
+    "cached": false,
+    "cache_age_ms": 0
+  }
+}

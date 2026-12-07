@@ -1,0 +1,24 @@
+{
+  "data": [],
+  "pagination": {
+    "total": 0,
+    "limit": 100,
+    "offset": 0
+  },
+  "meta": {
+    "source_precedence": {
+      "key": "canonical_game_id",
+      "rule": "synthetic fixture"
+    },
+    "date_filter_precision": "date filters on the NBA-local game_date.",
+    "migration": {
+      "preferred": "/v1/matches?league=nba",
+      "legacy_routes": [
+        "/v1/nba/games"
+      ],
+      "legacy_supported_through": "2027-03-31"
+    },
+    "cached": false,
+    "cache_age_ms": 0
+  }
+}

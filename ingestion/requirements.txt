@@ -1,0 +1,15 @@
+# Full local development environment for the ingestion module.
+# Install with:  python -m pip install -r ingestion/requirements.txt
+# Versions validated on Python 3.12.3 / Windows 11 on 2026-12-06.
+
+# Runtime (shared with the Docker image)
+-r requirements-runtime.txt
+
+# Future S3 storage backend (Phase 2+). Not imported by Phase 1 code; no AWS calls are made.
+boto3==1.44.19
+
+# Testing and code quality
+pytest==9.2.0
+pytest-cov==7.1.0
+responses==0.26.3
+ruff==0.17.6

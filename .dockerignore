@@ -1,0 +1,62 @@
+# Build context is the repository root; only ingestion/ code is needed in the image.
+# The Dockerfile COPYs explicit paths only; this file is defence in depth.
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+rsa_key*
+.aws/
+credentials
+credentials.json
+.snowsql/
+
+# Local state and outputs
+data/
+logs/
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.db-journal
+htmlcov/
+.coverage
+.coverage.*
+coverage.xml
+
+# Terraform state / variables
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+
+# Tooling / VCS
+.git/
+.github/
+.venv/
+venv/
+.vscode/
+.idea/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Other platform components (not part of the ingestion image)
+airflow/
+dbt/
+backend/
+frontend/
+infrastructure/
+ingestion/tests/
+text.txt
+load_dotenv.py

@@ -1,0 +1,602 @@
+# NBA Analytics Platform
+
+An end-to-end NBA data platform. It extracts player box scores from the Big Balls
+Sports Data (BBS) API, stores them immutably and turns them into daily leaderboards.
+The leaderboards show the top five players for points, rebounds, assists, steals,
+blocks, turnovers and three-pointers made. Each statistic has four periods: the
+latest game day, the last 7 days, season totals and season per-game averages.
+
+## Architecture
+
+```text
+BBS API ──► Python ingestion ──► S3 (raw + normalized) ──► Snowflake (external stage, COPY INTO)
+            (this phase: local)                              │
+                                                             ▼
+                         Airflow on EC2 (daily 05:00 America/Chicago) ──► dbt Core
+                                                                           │
+                              React + D3 (Vercel) ◄── FastAPI ◄────────────┘
+Infrastructure: Terraform · CI/CD: GitHub Actions · Budget: $50 + Snowflake trial
+```
+
+## Phase 1 scope (implemented)
+
+Phase 1 is local Python ingestion only. It discovers completed games, paginates
+defensively, pulls player box scores, validates and reconciles them, normalizes
+them, and stores immutable raw and normalized JSON locally. Ingestion state is
+tracked in SQLite, with retries, backfill, incremental, single-game and recovery
+modes. No AWS resources, Terraform, Snowflake, dbt, Airflow, API or frontend code
+exist yet.
+
+### Phase 1 status (closeout, 2026-12-07 UTC)
+
+| | |
+|---|---|
+| Implementation | complete: all five modes, validation, immutable storage, SQLite metadata, read-only reporting, Docker image |
+| Season 2026 discovered | 415 games: 349 Regular Season, 66 Pre Season |
+| Regular Season published | 323 of 349 (**92.5 %**); 22 awaiting data, 4 failed points reconciliation |
+| Pre Season | 66 discovered, metadata retained, **excluded** from box-score extraction, none published |
+| Player-game rows (published versions) | 7,097 rows, 489 distinct players, game dates 2026-10-20 → 2026-12-05 |
+| File integrity | 0 missing referenced files, 0 unreferenced files, 0 orphaned temp files |
+| Tests | ruff clean, unit tests pass, line coverage ≈ 96 % |
+
+These figures are a snapshot. Run `python -m ingestion.src.report --coverage`
+for current values. Source coverage is **not** complete: see Known source
+limitations.
+
+### Analytics scope decision: Regular Season only
+
+Leaderboards are defined over **Regular Season** games. Preseason games are
+still discovered and their metadata (teams, scores, dates) is kept, but their
+box scores are not extracted. The source returned `box_available=false` for
+every preseason game checked, so retrying them only spent the daily budget.
+This is configured, not hard-coded:
+
+```dotenv
+BOX_SCORE_EXCLUDED_SEASON_TYPES=Pre Season   # comma-separated, case-insensitive
+```
+
+- Exclusion is **derived at selection and report time**. No status is
+  overwritten and no published data is deleted. Removing the value re-enables
+  the games on the next run (their stored retry schedule still applies; use
+  `--force-refresh` to ignore it).
+- It applies to `backfill`, `incremental` and `retry-failed`, for every status
+  and even with `--force-refresh`. Runs print `Games excluded by season type: N`
+  and log a `selection_excluded` event.
+- `--mode single-game --game-id …` is an explicit operator override: an excluded
+  game is processed anyway, with a warning (`excluded_game_explicitly_requested`).
+- dbt must still filter `season_type = 'Regular Season'`; the ingestion setting
+  controls API spend, not analytical scope.
+
+## Repository structure (ingestion)
+
+```text
+ingestion/
+├── src/
+│   ├── config.py          settings: .env + environment, validated at startup
+│   ├── exceptions.py      typed errors (fatal / budget / per-game)
+│   ├── models.py          Pydantic source models, normalized schema, enums
+│   ├── api_client.py      requests.Session client: auth, rate limit, budget, retries
+│   ├── extract.py         discovery pagination, box-score fetch, game selection
+│   ├── validate.py        schema vs. business-rule validation, reconciliation
+│   ├── transform.py       one normalized record per (game_id, player_id)
+│   ├── storage.py         Storage protocol + LocalStorage, hashing, atomic writes
+│   ├── metadata.py        MetadataStore protocol + SQLite implementation
+│   ├── logging_config.py  structured console + rotating JSON file logs, redaction
+│   ├── timeutils.py       UTC / America-Chicago helpers
+│   ├── main.py            CLI and importable orchestration (IngestionRunner)
+│   └── report.py          read-only metadata inspection CLI
+├── tests/                 unit tests (pytest + responses), fixtures/, integration/
+├── requirements.txt       full dev environment (pinned)
+├── requirements-runtime.txt  runtime-only deps (Docker image)
+└── Dockerfile
+pyproject.toml             pytest / coverage / ruff configuration
+.dockerignore
+```
+
+## Local setup (Windows / PowerShell)
+
+```powershell
+cd C:\Users\mwalu\nba-analytics-platform
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r ingestion/requirements.txt
+python -m ingestion.src.main --help
+```
+
+Dependencies are pinned in the two requirements files. They were validated on
+Python 3.12.3 and Windows 11. `tzdata` is required because Windows Python ships
+without an IANA timezone database, and `zoneinfo("America/Chicago")` fails without it.
+
+## Configuration
+
+Settings come from the repository-root `.env`, merged with the process
+environment. **Environment variables take precedence.** Loading `.env` does not
+change `os.environ`. Every problem is reported at startup in one error message,
+and the process exits with code 2. The API key never appears in `repr`, in logs
+or in error messages.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `BBS_API_KEY` | — (required) | Bearer token |
+| `NBA_SEASON` | — (required) | `2026` means the 2026–27 season |
+| `BBS_BASE_URL` | `https://api.bigballsdata.com` | |
+| `BBS_REQUESTS_PER_MINUTE` | 60 | 1–100 (server limit is 100) |
+| `BBS_DAILY_REQUEST_LIMIT` / `BBS_DAILY_REQUEST_BUDGET` | 1000 / 900 | the budget must not exceed the limit |
+| `BBS_TIMEOUT_SECONDS` | 30 | |
+| `BBS_MAX_RETRIES` | 3 | retries after the first attempt |
+| `BBS_BACKOFF_BASE_SECONDS` / `BBS_MAX_BACKOFF_SECONDS` | 2 / 120 | |
+| `BBS_PAGE_SIZE` | 100 | max 100 |
+| `BBS_INCLUDE_SPORT_PARAM` | true | sends `sport=basketball` |
+| `NBA_LOOKBACK_DAYS` | 7 | incremental window |
+| `BOX_SCORE_EXCLUDED_SEASON_TYPES` | empty | recommended `Pre Season` (set in `.env.example`); see Analytics scope decision |
+| `RETRY_BASE_MINUTES` / `RETRY_MAX_HOURS` | 60 / 20 | retry schedule |
+| `RUN_LOCK_STALE_MINUTES` | 120 | stale-lock takeover |
+| `APP_TIMEZONE` | `America/Chicago` | |
+| `LOG_LEVEL` | INFO | |
+| `STORAGE_MODE` | local | only `local` in Phase 1 |
+| `LOCAL_DATA_DIR`, `NORMALIZED_DATA_DIR`, `QUARANTINE_DIR`, `METADATA_DB_PATH`, `LOG_DIR` | `data/raw`, `data/normalized`, `data/quarantine`, `data/metadata/ingestion.db`, `logs` | relative paths resolve from the repo root |
+| `AWS_REGION`, `S3_BUCKET_NAME` | | not used in Phase 1 |
+
+See `.env.example`. Local runs need no AWS credentials.
+
+## BBS API endpoints (schema verified with live requests on 2026-12-06)
+
+| Endpoint | Use |
+|---|---|
+| `GET /v1/matches?sport=basketball&league=nba&season=2026&status=finished&limit=100&offset=N` | discovery |
+| `GET /v1/nba/games/{game_id}/box` | player box scores |
+| `GET /v1/nba/leaders?stat=…` | not used (future dbt validation) |
+| `GET /v1/nba/games` | **deprecated** (sunset 2027-04-01), not used |
+
+Verified behavior:
+
+- **Matches.** `pagination = {total, limit, offset}`. `limit=100` is honored.
+  Offsets advance with no overlap, and the list is ordered newest first. Each match
+  has `id` (canonical UUID, equal to `match_id`), `season` (int), `season_type`,
+  `game_date` (NBA-local date), `kickoff_utc`, `status`, `home`/`away`
+  (`id`, `name`, `short_name`) and `score.home`/`score.away`. **Scores are numeric
+  strings** such as `"112"`. `archive_stats.{home,away}` holds team totals (`ast`,
+  `stl`, `blk`, `fg3m`, `reb`, `tov`, …) and is null for the most recent games.
+- **`sport=basketball`** returns the same total with or without the parameter.
+- **Date filtering.** `date=2026-12-03` returned games with `game_date` 2026-12-02;
+  it appears to filter on the UTC kickoff date. Server-side date filtering is
+  therefore **not used**. The incremental window is applied locally on `game_date`.
+- **`/v1/matches/{id}`** exists but returns a different shape: no `season`,
+  `game_date` or `season_type`, and integer scores. It is not used. Single-game
+  mode reads stored metadata, or else paginates discovery until it finds the game.
+- **Box score.** Rows sit in `data.home[]` and `data.away[]`, and percentages are
+  numeric strings (`"0.4762"`). `meta` holds `box_available`, `players_returned`,
+  `players_unassigned`, `box_first_written_at`, `box_last_updated_at` and
+  `box_rows_revised`. A finished game can return `box_available: false` with
+  empty arrays.
+- Response headers include `X-RateLimit-Limit/-Remaining/-Reset/-Limit-Minute/-Limit-Day`
+  and `X-Request-Id`. `X-RateLimit-Remaining` is a **per-minute** count. No
+  daily-remaining header was observed.
+
+## CLI execution modes
+
+```powershell
+python -m ingestion.src.main --mode backfill     --season 2026 [--max-games N] [--force-refresh] [--dry-run]
+python -m ingestion.src.main --mode incremental  --season 2026 --lookback-days 7 [--as-of-date YYYY-MM-DD] [--max-games N]
+python -m ingestion.src.main --mode single-game  --game-id 03b3ec17-146c-4bf0-923a-202bc8153ce6 [--force-refresh]
+python -m ingestion.src.main --mode retry-failed --season 2026 [--max-games N] [--force-refresh]
+python -m ingestion.src.main --mode discover     --season 2026
+```
+
+| Mode | Discovery | Selected games |
+|---|---|---|
+| `backfill` | full season | games not yet SUCCESS: PENDING, plus FAILED/AWAITING_DATA when due. Oldest first. Resumable |
+| `incremental` | full season | **window**: every game with `game_date` in the `N` dates before the as-of date (Chicago), SUCCESS games included so corrections are caught. **Plus**: due FAILED/AWAITING_DATA games and PENDING games before the window |
+| `single-game` | only if the game is not stored | that game, always |
+| `retry-failed` | none (uses stored metadata) | FAILED + AWAITING_DATA games that are due |
+| `discover` | full season | none. Prints counts, date range and season types |
+
+Games whose `season_type` is in `BOX_SCORE_EXCLUDED_SEASON_TYPES` are removed from
+the selection in `backfill`, `incremental` and `retry-failed`; discovery still
+stores them.
+
+| Option | Behavior |
+|---|---|
+| `--season` | defaults to `NBA_SEASON` |
+| `--max-games N` | caps the games selected for box-score extraction (after ordering). Not valid with discover or single-game |
+| `--dry-run` | discovers and plans, then prints the planned games. **No box-score requests and no ingestion data written.** No raw pages, metadata rows or run history. Discovery requests are still counted in the persistent API usage counter |
+| `--force-refresh` | backfill: re-extracts every game, including SUCCESS. incremental/retry-failed: ignores retry schedules. single-game: re-discovers metadata and re-normalizes. Not valid with discover |
+| `--as-of-date` | incremental only. Execution date for reproducible windows (default: today in America/Chicago) |
+| `--lookback-days` | incremental only |
+| `--log-level` | overrides `LOG_LEVEL` |
+
+**Exit codes:** `0` success (games still awaiting data are reported but do not
+fail the run) · `1` partial, meaning some games FAILED or discovery could not
+complete · `2` fatal: bad arguments, bad configuration, or HTTP 401/403 ·
+`3` API budget or quota exhausted, with remaining work kept for the next run ·
+`4` another run holds the lock.
+
+**Airflow integration (later):** call `ingestion.src.main.run_ingestion(settings, RunOptions(...))`.
+It returns a `RunSummary` with `.status`, `.exit_code` and its counters.
+
+## Data quality rules
+
+Source schema validation and business rules are separate. Every finding has a
+stable `code` and is either an **error**, which blocks publication, or a
+**warning**, which is only recorded.
+
+**Game level (discovery).** These are errors: an unsafe or missing `id`, an
+invalid `game_date`, a season mismatch, a status other than `finished`, the same
+team on both sides, and schema/type errors (`season` must be an int; scores must
+be ints or numeric strings). These are warnings: a missing final score,
+`match_id ≠ id`, and a missing `season_type` (recorded as `unknown`). IDs are
+deduplicated. A duplicate whose content differs from the first copy is reported
+as a conflict.
+
+**Box score level.** These are errors:
+
+- envelope schema problems
+- `box_available=false` with player rows present
+- an empty team array when `box_available=true`
+- a missing or invalid `player_id` or name
+- a missing or null required stat (`points`, `rebounds`, `assists`, `steals`,
+  `blocks`, `turnovers`, `three_pointers_made`)
+- a non-integer counting stat (no coercion: `"6"` is rejected)
+- a negative counting stat (`plus_minus` may be negative)
+- duplicate player IDs, or a player on both teams
+- makes greater than attempts, or 3PM greater than FGM
+- a percentage that is not numeric or falls outside [0, 1]
+- a `players_returned` mismatch, or `players_unassigned > 0`
+- **points reconciliation**: the sum of home players' points must equal the final
+  home score, and likewise for away. Arrays are never swapped to make totals match
+
+These are warnings: `archive_stats` team-total mismatches for assists, steals,
+blocks and 3PM (rebounds and turnovers are not reconciled because team-level
+semantics are unverified), OREB + DREB ≠ REB, 2·FGM + 3PM + FTM ≠ PTS, missing
+`seconds_played` (participation `UNKNOWN`), and zero seconds with nonzero stats.
+
+**Participation:** `PLAYED` when `seconds_played > 0`, `DID_NOT_PLAY` when it is
+`0`, and `UNKNOWN` when it is null. A missing value is never treated as zero.
+Zero-point and zero-second rows are kept.
+
+## Retry and rate-limit behavior
+
+- Every HTTP attempt, retries included, first reserves one unit of the
+  **persistent daily budget**. This is a SQLite counter per UTC date, updated
+  atomically with `BEGIN IMMEDIATE`, so separate runs and processes share it. The
+  attempt then waits on a **60/minute sliding-window** limiter. If the server
+  reports `X-RateLimit-Remaining: 0`, the client waits for `X-RateLimit-Reset`.
+- Retried: timeouts, connection errors, 408, 429, 500, 502, 503 and 504. Up to 3
+  retries with exponential backoff (`base·2^(n-1)`, capped at 120 s, equal
+  jitter). `Retry-After` is honored as seconds or as an HTTP date.
+- Not retried: 400 (fails the request), 401/403 (stops the run, exit 2), 404 (game
+  recorded FAILED and rescheduled), and invalid JSON (source response error).
+- A 429 is treated as **daily quota exhaustion**, which stops the run and keeps
+  its work for exit 3, in two cases. The first is when the body mentions
+  daily/quota or a daily-remaining header reads `0`. The second is when
+  `Retry-After` exceeds `BBS_MAX_BACKOFF_SECONDS`. Every other 429 is retried.
+- Responses carrying `Deprecation`, `Sunset` or `Link: rel="successor-version"`
+  headers log a warning.
+- **Limitation:** the local counter only sees this application's requests. Calls
+  made with the same key elsewhere (curl, Postman, live tests that use a temporary
+  database) are invisible to it. Keep the budget below the server limit, which the
+  default of 900 vs. 1000 does.
+
+## Local storage
+
+```text
+data/raw/matches/season=2026/extraction_date=YYYY-MM-DD/run_id=<uuid>/page_0000.json   (one file per discovery page)
+data/raw/box_scores/season=2026/game_date=D/game_id=G/payload_<sha256>.json            (one file per distinct payload)
+data/normalized/player_game_stats/season=2026/game_date=D/game_id=G/version_<sha256>.jsonl
+data/quarantine/season=2026/game_date=D/game_id=G/run_id=R/{response.json,validation_errors.json}
+data/metadata/ingestion.db
+logs/ingestion.log  (JSON lines, rotated at 5 MB × 5)
+```
+
+- **Raw payloads** are stored exactly as received, including unavailable and
+  invalid responses. `extraction_date` is the UTC date.
+- **Content hash** (`payload_<sha256>`): SHA-256 of canonical JSON (sorted keys)
+  built from all of `data` (player rows sorted by `player_id`) and all of `meta`
+  **except** `box_first_written_at`, `box_last_updated_at` and `box_rows_revised`.
+  Run IDs, extraction times and request IDs are never in the payload. An identical
+  payload is never written twice, and a corrected payload becomes a new file.
+- **Normalized version hash** (`version_<sha256>`): SHA-256 of the normalized rows
+  without `extracted_at` and `ingestion_run_id`.
+- All writes are **atomic**: a same-directory temp file, then fsync, then
+  `os.replace`. Content-addressed files are never overwritten. When the same name
+  appears again, its hash is re-verified, and a mismatch raises an integrity error.
+  An interrupted write can leave a hidden `.*.tmp` file. Such files are never read
+  and are reported as `orphaned_temp_files` at startup.
+
+### Normalized schema (`schema_version = "1"`)
+
+One JSON object per line, with logical key `(game_id, player_id)`:
+`game_id, player_id, player_name, game_date, season, season_type, team_id, team_name,
+team_abbreviation, opponent_team_id, opponent_team_name, opponent_team_abbreviation,
+is_home, game_status, starter, minutes, seconds_played, participation_status, points,
+rebounds, offensive_rebounds, defensive_rebounds, assists, steals, blocks, turnovers,
+fouls, plus_minus, field_goals_made, field_goals_attempted, field_goal_pct,
+three_pointers_made, three_pointers_attempted, three_point_pct, free_throws_made,
+free_throws_attempted, free_throw_pct, source_first_written_at, source_last_updated_at,
+extracted_at, ingestion_run_id, schema_version`.
+
+IDs are strings, percentages are floats (null stays null), and timestamps are UTC
+ISO 8601 with a `Z` suffix. The team comes only from the game's home/away array,
+never from roster data.
+
+### How downstream consumers avoid double counting
+
+A game can have several immutable normalized versions after corrections.
+**Load only the version that the metadata currently publishes for each game:**
+`games.normalized_file_path`, or `game_versions` filtered to the row matching
+`games.latest_content_hash`. `python -m ingestion.src.report --latest-versions`
+prints this list. In Snowflake, load every version and keep the rows whose
+`(game_id, version hash)` matches the ingestion log. A per-game
+`QUALIFY ROW_NUMBER() OVER (PARTITION BY game_id ORDER BY published_at DESC) = 1`
+over the version log gives the same result.
+
+## SQLite metadata design
+
+| Table | Purpose |
+|---|---|
+| `games` | One row per `game_id`: discovery metadata, `status` (outcome of the **latest attempt**: PENDING/PROCESSING/SUCCESS/AWAITING_DATA/FAILED), `attempt_count`, expected points, retry schedule, `last_error`, and the **latest published version** (`latest_content_hash`, `raw_file_path`, `normalized_file_path`, `published_at`) |
+| `game_versions` | every published version per game |
+| `game_attempts` | every attempt: outcome NEW/UPDATED/UNCHANGED/AWAITING_DATA/FAILED/SKIPPED/INTERRUPTED, request id, error, quarantine path |
+| `ingestion_runs` | run history and counters |
+| `api_usage` | requests per UTC date |
+| `run_lock` | prevents concurrent runs; heartbeat per game; a lock older than 2 h is taken over |
+
+A failed or unavailable refresh changes `status` but **never clears the published
+version**. Metadata is written in transactions, which roll back on error. The
+`MetadataStore` protocol is the seam where a Snowflake implementation
+(`METADATA.NBA_GAME_INGESTION_LOG`) will plug in.
+
+**Files and SQLite are not one distributed transaction.** Files are written
+first, and they are immutable and content-addressed. Metadata is written second.
+If the process dies in between, the game stays `PROCESSING`. The next run, which
+holds the lock, marks it `FAILED` and retryable now (attempt `INTERRUPTED`), and
+the retry reuses the files already written. At startup, every published file is
+also checked for existence. A missing one is flagged for re-extraction.
+
+## Idempotency, late data and corrections
+
+- Re-running any mode produces no duplicate logical rows. Unchanged payloads give
+  outcome `UNCHANGED`, with no new raw or normalized files.
+- **Late data:** `box_available=false` → `AWAITING_DATA` with `next_retry_at`
+  (60 min · 2^(n-1), capped at 20 h, so at most about one retry per daily run).
+  No players are invented and nothing is set to zero. Unresolved games outside the
+  window are still retried by incremental runs and by `retry-failed`. The 7-day
+  window is a design choice, not a verified maximum source delay. In manual
+  testing, a Dec 3 game first appeared on Dec 5.
+- **Corrections:** incremental runs re-check every SUCCESS game in the window. A
+  different content hash produces a new raw version and a new normalized version,
+  outcome `UPDATED`, and a `source_correction_detected` warning. Previous versions
+  stay. If only `box_last_updated_at` changes and the content does not, the event
+  is logged without creating a version. A change to a game's final score during
+  discovery moves a SUCCESS game back to PENDING for revalidation.
+- Older games can be refreshed manually with `--mode single-game --game-id … --force-refresh`
+  or `--mode backfill --force-refresh`.
+
+### Retry schedule summary
+
+| Situation | Next attempt |
+|---|---|
+| `AWAITING_DATA` or `FAILED` (incl. data-quality failures) | `60 min × 2^(attempt−1)`, capped at 20 h (`RETRY_BASE_MINUTES`, `RETRY_MAX_HOURS`) |
+| interrupted (`PROCESSING` found by the next run) | immediately |
+| game in an excluded season type | never, while excluded |
+| `--force-refresh` | ignores the schedule |
+
+Data-quality failures are retried because the source may correct the payload;
+validation is never relaxed to make a game pass. A failed refresh of a game that
+already has a published version keeps that version.
+
+## Tests
+
+```powershell
+python -m ruff check ingestion
+python -m ruff format --check ingestion
+python -m pytest ingestion/tests -m "not integration" -v
+python -m pytest ingestion/tests -m "not integration" --cov=ingestion.src --cov-report=term-missing --cov-report=html --cov-fail-under=85
+```
+
+Unit tests use `responses`, temporary directories and SQLite databases, and fake
+clocks and sleeps. They never use the network, real credentials or AWS. Fixtures
+in `ingestion/tests/fixtures/` are **synthetic** (see the README there).
+
+**Live tests (opt-in, about 18 requests):**
+`python -m pytest ingestion/tests/integration -m integration -v -s`.
+They write only to pytest temp directories and skip when no `BBS_API_KEY` is
+available. Their requests use a temporary database, so they are **not** counted
+in `data/metadata/ingestion.db`.
+
+## Inspecting results
+
+The report CLI opens SQLite **read-only** (`mode=ro`), makes **no API requests**,
+does not need `BBS_API_KEY`, and never writes or deletes files.
+
+```powershell
+python -m ingestion.src.report                       # overview: statuses, API usage + remaining budget, coverage table, unresolved games, recent runs
+python -m ingestion.src.report --coverage            # coverage by season type, timelines, suspected duplicates
+python -m ingestion.src.report --daily-coverage      # per game_date: discovered / eligible / published / missing
+python -m ingestion.src.report --failures            # unresolved games by category, points-mismatch detail, retry due / not yet due
+python -m ingestion.src.report --integrity           # missing referenced files, unreferenced files, temp files (exit 1 if files are missing)
+python -m ingestion.src.report --game-id 03b3ec17-146c-4bf0-923a-202bc8153ce6
+python -m ingestion.src.report --latest-versions     # current published file per game
+python -m ingestion.src.report --coverage --excluded-season-types=     # what-if: no exclusions
+python -m ingestion.src.report --db C:\path\to\copy.db --season 2026
+Get-ChildItem data/raw, data/normalized, data/quarantine, data/metadata, logs -Recurse -File
+Get-Content logs/ingestion.log -Tail 20
+Get-Content (python -m ingestion.src.report --latest-versions | Select-Object -First 1).Split("`t")[3] -TotalCount 1
+```
+
+### Coverage definitions
+
+| Term | Meaning |
+|---|---|
+| Discovered | game stored from `/v1/matches` (status finished) |
+| Excluded | season type is in `BOX_SCORE_EXCLUDED_SEASON_TYPES` (derived from config, not stored) |
+| Eligible | discovered and not excluded |
+| Published | has a published normalized version (`normalized_file_path` and `latest_content_hash` set), regardless of the latest attempt's status |
+| Unpublished | eligible and not published |
+| Awaiting / Failed / Pending | latest-attempt status of eligible games (`AWAITING_DATA` / `FAILED` / `PENDING` or `PROCESSING`) |
+| **Coverage %** | published eligible games ÷ eligible games |
+| Latest fully published date | latest `game_date` on which every eligible game is published |
+| Complete through | last date before the first date with an unpublished eligible game |
+
+Status columns count eligible games only, so an excluded game never lowers
+coverage. A game can be published **and** have a failed latest attempt (a
+failed refresh); it counts as published and is listed separately.
+
+**Suspected duplicates** are listed but never filtered: two games with the same
+`game_date`, kickoff, home score and away score that share at least one team ID.
+The source contains a second Portland team entity ("Portland Trailblazers"), so
+some games appear twice under different IDs.
+
+## Docker
+
+```powershell
+docker build -f ingestion/Dockerfile -t nba-ingestion:local .
+docker run --rm --env-file .env -v "${PWD}/data:/app/data" -v "${PWD}/logs:/app/logs" nba-ingestion:local --mode discover --season 2026
+```
+
+The image uses `python:3.12-slim`, runs as non-root user `app` (uid 10001) and
+installs only runtime dependencies. `.env` is excluded by `.dockerignore` and is
+never copied into the image; credentials are passed at runtime with `--env-file`
+or `-e`.
+
+**Persistent storage.** Everything stateful lives under the mounted `/app/data`
+(raw, normalized, quarantine, `metadata/ingestion.db`) and `/app/logs`. Stored
+locations are relative POSIX paths (`data/normalized/...`), so a database written
+on Windows is readable in the container and vice versa. Without the mounts all
+state is lost when the container exits.
+
+```powershell
+# read-only reports from the container (no API key needed)
+docker run --rm -v "${PWD}/data:/app/data" --entrypoint python nba-ingestion:local -m ingestion.src.report --coverage
+```
+
+**Validated at closeout (Docker 28.3.2, image built from this repo):** runs as
+uid 10001; the image contains only `ingestion/src` and runtime packages (no
+`.env`, database, tests or data); logs go to stdout/stderr and the mounted log
+file; no API key or `Authorization` header appeared in container output; exit
+codes 0/1/2/3/4 were each reproduced against a local mock API; SQLite state
+persisted across containers. These tests used a mock server and temporary data,
+not the live API or the primary database. In a container the run lock's PID is
+always 1; a killed container's lock is taken over after `RUN_LOCK_STALE_MINUTES`.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `ZoneInfoNotFoundError: America/Chicago` | `pip install -r ingestion/requirements.txt` (installs `tzdata`) |
+| exit 2, "Configuration error" | read the listed variables; check `.env` |
+| exit 2, "Authentication failed (HTTP 401)" | invalid or expired `BBS_API_KEY` |
+| exit 3 | the daily budget was used; rerun after midnight UTC. Pending games resume automatically |
+| exit 4 | another run is in progress. A crashed run's lock expires after `RUN_LOCK_STALE_MINUTES` |
+| a game stays AWAITING_DATA | the source has no box score yet. Check `report --game-id`. Preseason games may never get one |
+| a game is FAILED with `DataQualityError` | see `data/quarantine/.../validation_errors.json`. The previous published version is kept |
+
+## Known source limitations
+
+- **Endpoint counts differ.** In earlier manual testing, the matches endpoint
+  reported 411 completed games and the legacy `/v1/nba/games` endpoint reported
+  327. On 2026-12-06 the matches endpoint reported **414 = 348 "Regular Season"
+  + 66 "Pre Season"**. The preseason games probably account for most of the gap,
+  but this is not proven. Coverage and update timing may also differ. After the
+  backfill, Regular Season box-score coverage is 92.5 % (323/349); the remaining
+  games are awaiting data, failed validation or are suspected duplicates.
+- **Preseason box scores.** All 66 preseason games returned `box_available=false`
+  during the backfill. They are excluded (see Analytics scope decision).
+- **Duplicate team entity.** The source has both "Portland Trail Blazers" and
+  "Portland Trailblazers" with different team IDs, plus abbreviation variants
+  (GS/GSW, SA/SAS, UTAH/UTA, WSH/WAS). At closeout, 13 groups of suspected
+  duplicate games existed; 11 unpublished games duplicate an already published
+  game. Ingestion does not merge or drop them. If the source later publishes box
+  scores for both copies, players would be double counted, so dbt must
+  deduplicate (see the Snowflake contract below).
+- **Mislabeled season type.** One game dated 2026-10-16 is labeled "Regular
+  Season" but duplicates a preseason game. The label is stored as received.
+- **Points mismatches.** Four Regular Season games fail points reconciliation:
+  player points and `archive_stats` agree with each other but differ from the
+  final score by 1–3 points on one side. Swapping home and away does not fix any
+  of them. They stay FAILED and are retried on schedule; no statistics are
+  invented and no teams are swapped.
+- **Missing `seconds_played`.** Some payloads omit `seconds_played` for every
+  player; participation is then `UNKNOWN`, never `DID_NOT_PLAY`.
+- **Recent games** usually show `box_available=false` for one to two days.
+- `/v1/matches` is offset-paginated and newest first. Games added during a walk
+  cause duplicates (deduplicated) rather than gaps. A changing `total` is logged.
+- API terms, quotas, endpoint availability and response schemas may change. The
+  legacy endpoint is already deprecated.
+
+## Architecture seams (implemented)
+
+**`Storage` protocol** (`ingestion/src/storage.py`), implemented by
+`LocalStorage(raw_dir, normalized_dir, quarantine_dir, project_root)`:
+
+```python
+write_matches_page(season, extraction_date, run_id, offset, payload) -> StoredObject
+write_box_score_raw(season, game_date, game_id, content_hash, payload) -> StoredObject
+write_normalized(season, game_date, game_id, normalized_hash, records) -> StoredObject
+write_quarantine(season, game_date, game_id, run_id, response, diagnostics) -> StoredObject
+exists(location) -> bool
+```
+
+- Keys are generated from season, date, game ID and content hash only (layout in
+  Local storage). IDs that fail `SAFE_ID_RE` become `unknown-<hash>`.
+- `StoredObject.location` is stored in metadata as a **project-relative POSIX
+  path** (`location_for`). If a data directory is configured outside the project
+  root, an absolute path is stored instead; keep data under the root for
+  portability.
+- Existence checks go through `exists(location)`: at startup for every published
+  file, and before reusing a content-addressed file.
+
+**`MetadataStore` protocol** (`ingestion/src/metadata.py`), implemented by
+`SQLiteMetadataStore`: run lock, discovery upsert, `mark_processing`,
+`record_success` / `record_unchanged` / `record_awaiting_data` /
+`record_failure`, interruption recovery, run history and the daily API counter.
+**Publication** happens only in `record_success`, which in one transaction sets
+the game's `latest_content_hash`, `raw_file_path`, `normalized_file_path`,
+`published_at` and appends a `game_versions` row. Files are always written first.
+
+## Planned (not implemented in Phase 1)
+
+### S3 migration approach
+
+1. Implement `S3Storage` with the same protocol and keys, with the prefixes
+   `raw/…`, `normalized/…`, `quarantine/…` replacing `data/raw/…` etc. Write
+   with `If-None-Match: *` (or a head-then-put) so content-addressed objects are
+   never overwritten; `exists()` becomes `HeadObject`.
+2. Select it with `STORAGE_MODE=s3`, `S3_BUCKET_NAME`, `AWS_REGION`.
+3. Migrate history by copying `data/` to the bucket preserving relative keys
+   (`aws s3 sync data/ s3://<bucket>/`), then rewrite the stored `data/` prefix
+   in the copied metadata, or keep it and strip it in `S3Storage`. Verify with
+   `report --integrity` adapted to S3. Nothing is deleted locally.
+4. Metadata stays in SQLite (on the EC2 volume, backed up to S3) until a
+   Snowflake `MetadataStore` exists. Windows coupling is limited to the dev
+   environment; paths in metadata are already POSIX.
+
+### Snowflake publication contract (proposed)
+
+Downstream loads must use the **published version manifest**, never "all files
+in the prefix". One row per game, the currently published version:
+
+| Field | Source |
+|---|---|
+| `game_id`, `season`, `season_type`, `game_date` | `games` |
+| `content_hash` | `games.latest_content_hash` (normalized version hash) |
+| `normalized_key`, `raw_key` | `games.normalized_file_path`, `games.raw_file_path` |
+| `published_at` | `games.published_at` |
+| `publication_revision` | rank of the version in `game_versions` ordered by `published_at` |
+| `player_count` | rows in the normalized file |
+| `schema_version` | `"1"` |
+| `manifest_generated_at`, `ingestion_run_id` | manifest writer |
+
+Written as `manifests/published_versions/season=2026/manifest_<timestamp>.jsonl`
+after each run (today's equivalent: `report --latest-versions`). Snowflake loads
+all normalized files with `COPY INTO` and joins to the latest manifest on
+`(game_id, content_hash)`. dbt then filters `season_type = 'Regular Season'`,
+deduplicates suspected duplicate games, applies participation rules for per-game
+averages and checks against `/v1/nba/leaders`. Corrections create a new manifest
+row; old versions remain loadable for audit.
+
+### Other phases
+
+- **Snowflake `MetadataStore`:** `METADATA.NBA_GAME_INGESTION_LOG`.
+- **Airflow:** call `run_ingestion()` daily at 05:00 America/Chicago, branching on
+  `exit_code` (1 → alert, 3 → retry tomorrow, 4 → skip).
+- Terraform, FastAPI, React/D3 frontend, CI/CD.
