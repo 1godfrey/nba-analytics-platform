@@ -1,0 +1,13 @@
+[Unit]
+Description=Daily NBA ingestion, 15 minutes after the EventBridge Scheduler start (09:00 America/Chicago)
+
+[Timer]
+OnCalendar=*-*-* 09:15:00 America/Chicago
+AccuracySec=1min
+# Not Persistent: a host started later in the day (e.g. for manual work) does not
+# trigger a catch-up run, and so is never powered off by this unit.
+Persistent=false
+Unit=nba-ingestion-daily.service
+
+[Install]
+WantedBy=timers.target

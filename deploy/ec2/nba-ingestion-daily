@@ -1,0 +1,86 @@
+#!/bin/bash
+# Daily ingestion run on the EC2 host (installed as /usr/local/sbin/nba-ingestion-daily,
+# started by nba-ingestion-daily.timer). Runs as root; the container runs as uid 10001.
+#
+#  1. Runs `--mode incremental` (also retries due FAILED/AWAITING_DATA games) in
+#     the pinned image from deploy.env, capped at RUN_TIMEOUT. Container output
+#     goes to CloudWatch (awslogs) and to a local log file.
+#  2. Powers the host off (-> EC2 "stopped") only when the daily schedule started
+#     it: booted at or after today's SCHEDULED_START and up less than
+#     MAX_UPTIME_MINUTES, and no hold file. Otherwise the host stays up.
+#
+# Never prints secret values: the API key is read by the app from Secrets Manager.
+set -uo pipefail
+
+CONFIG_DIR=/opt/nba-platform/config
+DEPLOY_ENV=$CONFIG_DIR/deploy.env
+APP_ENV=$CONFIG_DIR/ingestion.env
+HOLD_FILE=$CONFIG_DIR/hold-auto-stop
+DATA_DIR=/opt/nba-platform/data/ingestion
+LOG_DIR=/opt/nba-platform/logs
+NAME=nba-ingestion-daily
+
+# shellcheck source=/dev/null
+source "$DEPLOY_ENV"
+: "${IMAGE:?IMAGE not set in $DEPLOY_ENV}"
+: "${SEASON:?SEASON not set in $DEPLOY_ENV}"
+: "${AWS_REGION:=us-east-2}"
+: "${LOG_GROUP:=/nba-analytics-platform/dev/ingestion}"
+: "${SCHEDULE_TZ:=America/Chicago}"
+: "${SCHEDULED_START:=09:00}"
+: "${MAX_UPTIME_MINUTES:=30}"
+: "${RUN_TIMEOUT:=40m}"
+: "${AUTO_STOP:=true}"
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+log_file=$LOG_DIR/daily-$stamp.out
+log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) nba-ingestion-daily $*" | tee -a "$log_file"; }
+
+# Decide BEFORE the run whether this boot came from the schedule.
+now=$(date +%s)
+up=$(cut -d. -f1 /proc/uptime)
+boot=$((now - up))
+start_today=$(TZ=$SCHEDULE_TZ date -d "today $SCHEDULED_START" +%s)
+scheduled_boot=false
+if [ "$boot" -ge $((start_today - 120)) ] && [ "$up" -lt $((MAX_UPTIME_MINUTES * 60)) ]; then
+  scheduled_boot=true
+fi
+
+log "start image=$IMAGE season=$SEASON uptime_s=$up scheduled_boot=$scheduled_boot"
+
+docker rm -f "$NAME" >/dev/null 2>&1 || true
+rc=125
+if docker run -d --name "$NAME" \
+    --env-file "$APP_ENV" \
+    -v "$DATA_DIR:/app/data" -v "$LOG_DIR:/app/logs" \
+    --log-driver awslogs \
+    --log-opt "awslogs-region=$AWS_REGION" \
+    --log-opt "awslogs-group=$LOG_GROUP" \
+    --log-opt "awslogs-stream=daily-$stamp" \
+    "$IMAGE" --mode incremental --season "$SEASON" >/dev/null; then
+  if rc=$(timeout "$RUN_TIMEOUT" docker wait "$NAME"); then
+    :
+  else
+    log "timeout after $RUN_TIMEOUT: stopping container"
+    docker stop -t 60 "$NAME" >/dev/null 2>&1 || true
+    rc=124
+  fi
+  docker logs "$NAME" >>"$log_file" 2>&1 || true   # dual logging keeps a local copy
+  docker rm "$NAME" >/dev/null 2>&1 || true
+else
+  log "docker run failed"
+fi
+chown nba:nba "$log_file" 2>/dev/null; chmod 0640 "$log_file" 2>/dev/null
+log "finished exit_code=$rc (0 success, 1 partial, 2 fatal, 124 timeout) log=$log_file cloudwatch=$LOG_GROUP/daily-$stamp"
+
+if [ -e "$HOLD_FILE" ]; then
+  log "auto-stop: skipped (hold file $HOLD_FILE exists)"
+elif [ "$AUTO_STOP" != "true" ]; then
+  log "auto-stop: skipped (AUTO_STOP=$AUTO_STOP)"
+elif [ "$scheduled_boot" != "true" ]; then
+  log "auto-stop: skipped (host was not started by the schedule)"
+else
+  log "auto-stop: powering off in 1 minute"
+  shutdown -h +1 "nba-ingestion-daily finished (exit $rc); stopping instance" >/dev/null 2>&1 || systemctl --no-block poweroff
+fi
+exit 0  # the run result is in the logs; a failed run must not block the shutdown path

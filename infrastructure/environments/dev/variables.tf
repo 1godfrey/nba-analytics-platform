@@ -110,6 +110,26 @@ variable "termination_protection" {
   default     = false
 }
 
+# ---- daily ingestion schedule ------------------------------------------------
+# The host's systemd timer (deploy/ec2) runs the job 15 minutes after this start.
+variable "ingestion_schedule_enabled" {
+  description = "Start the instance daily for the ingestion run."
+  type        = bool
+  default     = true
+}
+
+variable "ingestion_schedule_expression" {
+  description = "When the instance is started (EventBridge Scheduler expression)."
+  type        = string
+  default     = "cron(0 9 * * ? *)"
+}
+
+variable "ingestion_schedule_timezone" {
+  description = "Time zone of ingestion_schedule_expression (America/Chicago follows CST/CDT)."
+  type        = string
+  default     = "America/Chicago"
+}
+
 # ---- storage -----------------------------------------------------------------
 variable "noncurrent_version_expiration_days" {
   description = "Days before NONCURRENT S3 object versions expire (raw/, normalized/, quarantine/, metadata_backups/). null keeps them forever."

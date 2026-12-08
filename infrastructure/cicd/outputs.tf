@@ -28,6 +28,11 @@ output "runtime_boundary_policy_arn" {
   value       = module.runtime_boundary.policy_arn
 }
 
+output "scheduler_role_arn" {
+  description = "Start-only role assumed by the daily ingestion schedule."
+  value       = module.scheduler_role.role_arn
+}
+
 output "tf_state_bucket" {
   description = "Set as GitHub repository variable TF_STATE_BUCKET."
   value       = module.naming.state_bucket_name

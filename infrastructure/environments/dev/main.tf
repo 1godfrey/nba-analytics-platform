@@ -1,6 +1,7 @@
-# NBA Analytics Platform - dev environment (Phase 2 infrastructure only).
+# NBA Analytics Platform - dev environment.
 # Applied by GitHub Actions on merge to main (or by a human); see .github/workflows.
-# No Airflow, Snowflake, dbt or application deployment happens here.
+# No Airflow, Snowflake, dbt or application deployment happens here (the host
+# side of the daily ingestion run is in deploy/ec2).
 
 module "networking" {
   source = "../../modules/networking"
@@ -66,6 +67,20 @@ module "ec2" {
   # The instance profile's permissions must exist before first boot, or the
   # bootstrap log upload and SSM registration can race the role policy.
   depends_on = [module.iam]
+}
+
+# Daily start for the ingestion run. The start-only role is created in the
+# human-applied cicd root; its trust pins this exact schedule name.
+module "ingestion_schedule" {
+  source = "../../modules/ingestion_schedule"
+
+  name_prefix         = local.name_prefix
+  schedule_name       = module.naming.ingestion_schedule_name
+  enabled             = var.ingestion_schedule_enabled
+  schedule_expression = var.ingestion_schedule_expression
+  schedule_timezone   = var.ingestion_schedule_timezone
+  scheduler_role_arn  = "arn:${data.aws_partition.current.partition}:iam::${local.account_id}:role/${module.naming.scheduler_role_name}"
+  instance_id         = module.ec2.instance_id
 }
 
 module "budget" {

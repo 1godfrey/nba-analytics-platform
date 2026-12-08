@@ -108,6 +108,11 @@ output "runtime_boundary_policy_arn" {
   value       = data.aws_iam_policy.runtime_boundary.arn
 }
 
+output "ingestion_schedule_name" {
+  description = "[Ops] EventBridge Scheduler schedule that starts the instance for the daily ingestion run."
+  value       = module.ingestion_schedule.schedule_name
+}
+
 output "ssm_connect_command" {
   description = "[Ops] Open a shell on the host via Session Manager."
   value       = "aws ssm start-session --target ${module.ec2.instance_id} --region ${var.aws_region}"

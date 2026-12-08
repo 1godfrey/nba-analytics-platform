@@ -12,6 +12,8 @@ locals {
   budget_arn       = "${local.arn}:budgets::${local.acct}:budget/${var.budget_name}"
   ami_param_arn    = "${local.arn}:ssm:${local.region}::parameter/aws/service/ami-amazon-linux-latest/*"
   ci_role_arns     = "${local.arn}:iam::${local.acct}:role/${var.name_prefix}-github-*"
+  scheduler_role   = "${local.arn}:iam::${local.acct}:role/${var.scheduler_role_name}"
+  schedule_arn     = "${local.arn}:scheduler:${local.region}:${local.acct}:schedule/default/${var.ingestion_schedule_name}"
   region_condition = { test = "StringEquals", variable = "aws:RequestedRegion", values = [var.aws_region] }
 }
 
@@ -113,6 +115,13 @@ data "aws_iam_policy_document" "read" {
     effect    = "Allow"
     actions   = ["ssm:GetParameter", "ssm:GetParameters"]
     resources = [local.ami_param_arn]
+  }
+
+  statement {
+    sid       = "IngestionScheduleRead"
+    effect    = "Allow"
+    actions   = ["scheduler:GetSchedule"]
+    resources = [local.schedule_arn]
   }
 }
 
@@ -350,6 +359,32 @@ data "aws_iam_policy_document" "apply_core" {
     effect    = "Allow"
     actions   = ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource"]
     resources = [local.budget_arn]
+  }
+}
+
+# ------------------------------------------------------------- apply: ingestion schedule
+# One named schedule, whose target role (created by a human in the cicd root)
+# may be passed only to EventBridge Scheduler. That role can only start the
+# project's instance, so CI gains no new IAM power here.
+data "aws_iam_policy_document" "apply_scheduler" {
+  statement {
+    sid       = "IngestionScheduleWrite"
+    effect    = "Allow"
+    actions   = ["scheduler:CreateSchedule", "scheduler:UpdateSchedule", "scheduler:DeleteSchedule"]
+    resources = [local.schedule_arn]
+  }
+
+  statement {
+    sid       = "PassSchedulerRoleToSchedulerOnly"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = [local.scheduler_role]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["scheduler.amazonaws.com"]
+    }
   }
 }
 

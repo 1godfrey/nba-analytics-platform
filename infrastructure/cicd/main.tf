@@ -63,9 +63,25 @@ module "github_oidc" {
   data_bucket_name           = module.naming.data_bucket_name
   budget_name                = module.naming.budget_name
   runtime_role_name          = module.naming.runtime_role_name
+  scheduler_role_name        = module.naming.scheduler_role_name
+  ingestion_schedule_name    = module.naming.ingestion_schedule_name
   # Known at plan time (same name the runtime_boundary module creates), so the
   # CI policies can be reviewed and size-checked in the plan.
   runtime_boundary_policy_arn = local.runtime_boundary_policy_arn
+}
+
+# Start-only role for the daily ingestion schedule (the schedule itself is in
+# environments/dev, applied by CI). CI cannot create IAM roles, so it lives here.
+module "scheduler_role" {
+  source = "../modules/scheduler_role"
+
+  role_name     = module.naming.scheduler_role_name
+  schedule_name = module.naming.ingestion_schedule_name
+  project_name  = var.project_name
+  environment   = var.environment
+  account_id    = data.aws_caller_identity.current.account_id
+  aws_region    = var.aws_region
+  partition     = data.aws_partition.current.partition
 }
 
 # Managed policies are capped at 6,144 non-whitespace characters.
