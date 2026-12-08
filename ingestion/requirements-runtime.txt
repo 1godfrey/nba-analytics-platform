@@ -6,3 +6,5 @@ pydantic==2.14.4
 tenacity==9.2.1
 # IANA timezone database: required on Windows for zoneinfo("America/Chicago").
 tzdata==2026.6
+# S3 storage (STORAGE_MODE=s3) and Secrets Manager (BBS_SECRET_ID). Imported lazily: local mode never loads it.
+boto3==1.44.19

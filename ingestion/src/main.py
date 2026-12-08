@@ -24,12 +24,14 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import tempfile
 import time
 import uuid
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from ingestion.src.api_client import BBSApiClient, PersistentRequestBudget
@@ -72,7 +74,14 @@ from ingestion.src.models import (
     SourceMatch,
     is_season_type_excluded,
 )
-from ingestion.src.storage import LocalStorage, Storage, box_score_content_hash, normalized_content_hash
+from ingestion.src.storage import (
+    MANIFEST_SCHEMA_VERSION,
+    Storage,
+    box_score_content_hash,
+    create_storage,
+    normalized_content_hash,
+    s3_key_for_location,
+)
 from ingestion.src.timeutils import Clock, local_date, to_utc_iso, utc_date, utc_now
 from ingestion.src.transform import normalize_box_score
 from ingestion.src.validate import BoxScoreOutcome, validate_box_score
@@ -132,6 +141,8 @@ class RunSummary:
     awaiting_games: list[str] = field(default_factory=list)
     updated_games: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    manifest_location: str | None = None
+    metadata_backup_location: str | None = None
 
     def counters(self) -> dict[str, int]:
         return {
@@ -203,6 +214,10 @@ class RunSummary:
             lines += [f"  {g['game_id']}: {g['error']}" for g in self.failed_games[:10]]
         if self.updated_games:
             lines.append(f"Source corrections: {', '.join(self.updated_games[:10])}")
+        if self.manifest_location:
+            lines.append(f"Manifest: {self.manifest_location}")
+        if self.metadata_backup_location:
+            lines.append(f"Metadata backup: {self.metadata_backup_location}")
         for note in self.notes:
             lines.append(f"Note: {note}")
         if self.error:
@@ -296,6 +311,8 @@ class IngestionRunner:
             summary.completed_at = self.clock()
             summary.duration_seconds = round(time.monotonic() - t0, 3)
             summary.api_requests = self.client.request_count - requests_before
+            if lock_held and run_recorded:
+                self._write_manifest(options.season, summary)
             if run_recorded:
                 try:
                     self.metadata.finish_run(
@@ -309,6 +326,8 @@ class IngestionRunner:
                     )
                 except IngestionError:  # pragma: no cover - never mask the original outcome
                     logger.exception("Failed to record run completion", extra={"event": "run_record_failed"})
+            if lock_held and run_recorded:
+                self._backup_metadata(summary)
             if lock_held:
                 self.metadata.release_run_lock(run_id)
             log_event(
@@ -346,16 +365,55 @@ class IngestionRunner:
                 log_event(
                     logger, "published_file_missing", logging.ERROR, game_id=rec.game_id, path=rec.normalized_file_path
                 )
-        if isinstance(self.storage, LocalStorage):
-            orphans = self.storage.find_orphaned_temp_files()
-            if orphans:
-                log_event(
-                    logger,
-                    "orphaned_temp_files",
-                    logging.WARNING,
-                    count=len(orphans),
-                    examples=[str(p) for p in orphans[:5]],
-                )
+        orphans = self.storage.find_orphaned_temp_files()
+        if orphans:
+            log_event(
+                logger,
+                "orphaned_temp_files",
+                logging.WARNING,
+                count=len(orphans),
+                examples=[str(p) for p in orphans[:5]],
+            )
+
+    # ------------------------------------------------------------------ run artifacts
+
+    def _write_manifest(self, season: int, summary: RunSummary) -> None:
+        """Published-versions manifest for the season (what downstream loads). Never raises.
+
+        A failure marks a successful run PARTIAL: the data is safe, but downstream
+        would not see this run's publications until the next manifest.
+        """
+        if not self.settings.write_manifest:
+            return
+        try:
+            generated_at = self.clock()
+            rows = build_manifest_rows(self.metadata, season, generated_at, summary.run_id)
+            stored = self.storage.write_manifest(season, generated_at, summary.run_id, rows)
+            summary.manifest_location = stored.location
+            log_event(logger, "manifest_written", location=stored.location, games=len(rows))
+        except Exception as exc:  # noqa: BLE001 - must not mask the run outcome
+            summary.notes.append(f"Manifest was not written: {type(exc).__name__}: {exc}")
+            log_event(logger, "manifest_failed", logging.ERROR, error=str(exc), error_class=type(exc).__name__)
+            if summary.exit_code == EXIT_SUCCESS:
+                summary.status, summary.exit_code = RunStatus.PARTIAL, EXIT_PARTIAL
+
+    def _backup_metadata(self, summary: RunSummary) -> None:
+        """Consistent SQLite backup to storage (``metadata_backups/``). Never raises; failures are noted."""
+        if not self.settings.metadata_backup_enabled:
+            return
+        backup = getattr(self.metadata, "backup_to", None)
+        if backup is None:  # pragma: no cover - non-SQLite stores have nothing to back up
+            return
+        try:
+            taken_at = self.clock()
+            with tempfile.TemporaryDirectory(prefix="nba-metadata-backup-") as tmp:
+                local_copy = backup(Path(tmp) / "ingestion.db")
+                stored = self.storage.write_metadata_backup(local_copy, taken_at, summary.run_id)
+            summary.metadata_backup_location = stored.location
+            log_event(logger, "metadata_backup_written", location=stored.location)
+        except Exception as exc:  # noqa: BLE001 - must not mask the run outcome
+            summary.notes.append(f"Metadata backup failed: {type(exc).__name__}: {exc}")
+            log_event(logger, "metadata_backup_failed", logging.ERROR, error=str(exc), error_class=type(exc).__name__)
 
     # ------------------------------------------------------------------ modes
 
@@ -777,6 +835,51 @@ class IngestionRunner:
         return outcome
 
 
+def _manifest_key(location: str | None) -> str | None:
+    """S3 key for a location (the same key in both storage modes); None if not a data/ location."""
+    if not location:
+        return None
+    try:
+        return s3_key_for_location(location)
+    except StorageError:
+        return None
+
+
+def build_manifest_rows(
+    metadata: MetadataStore, season: int, generated_at: datetime, run_id: str
+) -> list[dict[str, Any]]:
+    """One row per game with a published version: the version downstream must load.
+
+    Snowflake joins its loaded normalized files to the latest manifest on
+    ``normalized_key`` (the object key, i.e. ``METADATA$FILENAME``).
+    """
+    revisions = metadata.version_counts()
+    rows: list[dict[str, Any]] = []
+    for g in metadata.list_games(season=season):
+        if not g.has_published_version:
+            continue
+        rows.append(
+            {
+                "game_id": g.game_id,
+                "season": g.season,
+                "season_type": g.season_type,
+                "game_date": g.game_date.isoformat(),
+                "content_hash": g.latest_content_hash,
+                "normalized_hash": g.normalized_hash,
+                "normalized_key": _manifest_key(g.normalized_file_path),
+                "raw_key": _manifest_key(g.raw_file_path),
+                "published_at": to_utc_iso(g.published_at),
+                "publication_revision": revisions.get(g.game_id, 1),
+                "player_count": g.player_count,
+                "schema_version": MANIFEST_SCHEMA_VERSION,
+                "manifest_generated_at": to_utc_iso(generated_at),
+                "ingestion_run_id": run_id,
+            }
+        )
+    rows.sort(key=lambda r: (r["game_date"], r["game_id"]))
+    return rows
+
+
 def _options_dict(options: RunOptions) -> dict[str, Any]:
     data = asdict(options)
     data["mode"] = options.mode.value
@@ -788,12 +891,12 @@ def _options_dict(options: RunOptions) -> dict[str, Any]:
 
 
 def build_runner(settings: Settings, clock: Clock = utc_now) -> IngestionRunner:
-    """Construct a runner with production dependencies (local storage, SQLite, real HTTP)."""
+    """Construct a runner with production dependencies (STORAGE_MODE storage, SQLite, real HTTP)."""
     metadata = SQLiteMetadataStore(settings.metadata_db_path)
     metadata.initialize()
     budget = PersistentRequestBudget(metadata, settings.daily_request_budget, clock)
     client = BBSApiClient(settings, budget, clock=clock)
-    storage = LocalStorage(settings.raw_dir, settings.normalized_dir, settings.quarantine_dir, settings.project_root)
+    storage = create_storage(settings)
     return IngestionRunner(settings, client=client, storage=storage, metadata=metadata, clock=clock)
 
 
@@ -829,7 +932,7 @@ def _iso_date(value: str) -> date:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m ingestion.src.main",
-        description="NBA box-score ingestion from the Big Balls Sports Data (BBS) API (Phase 1: local).",
+        description="NBA box-score ingestion from the Big Balls Sports Data (BBS) API (local or S3 storage).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "modes:\n"
@@ -914,6 +1017,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_FATAL
 
     configure_logging(args.log_level or settings.log_level, settings.log_dir, secrets=[settings.api_key])
+    log_event(
+        logger,
+        "configuration_loaded",
+        storage_mode=settings.storage_mode,
+        s3_bucket=settings.s3_bucket_name,
+        api_key_source=settings.api_key_source,
+    )
     options = RunOptions(
         mode=Mode(args.mode),
         season=args.season or settings.season,

@@ -7,14 +7,22 @@ values in ``.env``. Loading does not mutate ``os.environ``.
 All problems are collected and reported together in a single
 :class:`~ingestion.src.exceptions.ConfigurationError`. The API key is never
 included in error messages, ``repr`` output or logs.
+
+API key sources, in order: ``BBS_API_KEY`` (environment or ``.env``), then the
+AWS Secrets Manager secret named by ``BBS_SECRET_ID`` (fetched once at startup
+with the default AWS credential chain - the EC2 instance profile in AWS). The
+secret value is JSON ``{"BBS_API_KEY": "..."}`` or the bare key.
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -24,7 +32,12 @@ from ingestion.src.exceptions import ConfigurationError
 
 DEFAULT_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 VALID_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-SUPPORTED_STORAGE_MODES = ("local",)
+SUPPORTED_STORAGE_MODES = ("local", "s3")
+API_KEY_SOURCES = ("env", "secrets_manager", "none")
+# S3 general-purpose bucket naming rules (3-63 chars, lowercase, digits, dots, hyphens).
+_BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+_REGION_RE = re.compile(r"^[a-z]{2}(-[a-z]+)+-\d$")
+_SECRET_ARN_REGION_RE = re.compile(r"^arn:aws[a-z-]*:secretsmanager:([a-z0-9-]+):")
 SERVER_REQUESTS_PER_MINUTE_LIMIT = 100  # verified BBS limit
 
 
@@ -61,6 +74,12 @@ class Settings:
     excluded_season_types: tuple[str, ...] = ()
     aws_region: str | None = None
     s3_bucket_name: str | None = None
+    manifest_dir: Path | None = None
+    metadata_backup_dir: Path | None = None
+    write_manifest: bool = True
+    metadata_backup_enabled: bool = False
+    bbs_secret_id: str | None = None
+    api_key_source: str = "env"
 
     @property
     def timezone(self) -> ZoneInfo:
@@ -159,11 +178,53 @@ def _resolve_path(root: Path, value: str) -> Path:
     return path if path.is_absolute() else (root / path)
 
 
+def _secret_region(secret_id: str, aws_region: str | None) -> str | None:
+    match = _SECRET_ARN_REGION_RE.match(secret_id)
+    return match.group(1) if match else aws_region
+
+
+def fetch_api_key_from_secret(secret_id: str, region: str | None, client: Any = None) -> str:
+    """Read the BBS API key from Secrets Manager. Errors never include the secret value.
+
+    Raises:
+        ConfigurationError: if the secret cannot be read or does not contain a key.
+    """
+    value: str | None = None
+    failure: str | None = None
+    try:
+        if client is None:
+            import boto3
+
+            client = boto3.client("secretsmanager", region_name=region)
+        value = client.get_secret_value(SecretId=secret_id).get("SecretString")
+    except Exception as exc:  # noqa: BLE001 - report the AWS error code only, never the message or value
+        failure = (getattr(exc, "response", None) or {}).get("Error", {}).get("Code") or type(exc).__name__
+    if failure is not None:
+        # Raised outside the except block so the AWS exception is not even kept as __context__.
+        raise ConfigurationError(f"Could not read BBS_SECRET_ID secret {secret_id!r}: {failure}")
+    if not value or not value.strip():
+        raise ConfigurationError(f"Secret {secret_id!r} has no string value")
+    text = value.strip()
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None  # JSON errors quote the input; never let the secret text reach an exception
+        if parsed is None:
+            raise ConfigurationError(f"Secret {secret_id!r} is not valid JSON")
+        key = parsed.get("BBS_API_KEY") if isinstance(parsed, dict) else None
+        if not isinstance(key, str) or not key.strip():
+            raise ConfigurationError(f"Secret {secret_id!r} JSON has no non-empty BBS_API_KEY field")
+        return key.strip()
+    return text
+
+
 def load_settings(
     environ: Mapping[str, str] | None = None,
     env_file: Path | None | bool = True,
     *,
     require_api_key: bool = True,
+    secrets_client: Any = None,
 ) -> Settings:
     """Load and validate settings.
 
@@ -172,7 +233,9 @@ def load_settings(
         env_file: ``True`` loads ``<project_root>/.env``; a path loads that file;
             ``False``/``None`` disables ``.env`` loading (used by tests).
         require_api_key: ``False`` for read-only tools (the report CLI) that never
-            call the API. The key is then not read at all and ``api_key`` is ``""``.
+            call the API. The key is then not read at all (no Secrets Manager call)
+            and ``api_key`` is ``""``.
+        secrets_client: Secrets Manager client to use for ``BBS_SECRET_ID`` (tests).
 
     Raises:
         ConfigurationError: if any setting is missing or invalid.
@@ -193,7 +256,10 @@ def load_settings(
     merged: dict[str, str | None] = {**file_values, **process_env}
     r = _Reader(merged)
 
-    api_key = (r.string("BBS_API_KEY", required=True) or "") if require_api_key else ""
+    env_api_key = r.string("BBS_API_KEY") if require_api_key else None
+    bbs_secret_id = r.string("BBS_SECRET_ID")
+    if require_api_key and env_api_key is None and bbs_secret_id is None:
+        r.errors.append("BBS_API_KEY is required but missing or empty (or set BBS_SECRET_ID)")
     base_url = (r.string("BBS_BASE_URL", "https://api.bigballsdata.com") or "").rstrip("/")
     parsed_url = urlparse(base_url)
     if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
@@ -234,9 +300,25 @@ def load_settings(
     storage_mode = (r.string("STORAGE_MODE", "local") or "local").lower()
     if storage_mode not in SUPPORTED_STORAGE_MODES:
         r.errors.append(
-            f"STORAGE_MODE={storage_mode!r} is not supported in Phase 1 "
-            f"(supported: {', '.join(SUPPORTED_STORAGE_MODES)})"
+            f"STORAGE_MODE={storage_mode!r} is not supported (supported: {', '.join(SUPPORTED_STORAGE_MODES)})"
         )
+    aws_region = r.string("AWS_REGION")
+    s3_bucket_name = r.string("S3_BUCKET_NAME")
+    if aws_region is not None and not _REGION_RE.match(aws_region):
+        r.errors.append(f"AWS_REGION must look like 'us-east-2' (got {aws_region!r})")
+    if s3_bucket_name is not None and not _BUCKET_RE.match(s3_bucket_name):
+        r.errors.append(f"S3_BUCKET_NAME is not a valid S3 bucket name (got {s3_bucket_name!r})")
+    if storage_mode == "s3":
+        if s3_bucket_name is None:
+            r.errors.append("S3_BUCKET_NAME is required when STORAGE_MODE=s3")
+        if aws_region is None:
+            r.errors.append("AWS_REGION is required when STORAGE_MODE=s3")
+    write_manifest = r.boolean("WRITE_MANIFEST", True)
+    # Off by default for local runs (the database is already on local disk).
+    metadata_backup_enabled = r.boolean("METADATA_BACKUP_ENABLED", storage_mode == "s3")
+    needs_secret = require_api_key and env_api_key is None and bbs_secret_id is not None
+    if needs_secret and _secret_region(bbs_secret_id or "", aws_region) is None:
+        r.errors.append("AWS_REGION is required for BBS_SECRET_ID unless the secret is given as an ARN")
 
     retry_base_minutes = r.number("RETRY_BASE_MINUTES", 60.0, minimum=0.0, maximum=10080.0)
     retry_max_hours = r.number("RETRY_MAX_HOURS", 20.0, minimum=0.0, maximum=720.0)
@@ -246,6 +328,18 @@ def load_settings(
 
     if r.errors:
         raise ConfigurationError("Invalid configuration:\n  - " + "\n  - ".join(r.errors))
+
+    # Only after everything else validated: at most one Secrets Manager call per process.
+    if not require_api_key:
+        api_key, api_key_source = "", "none"
+    elif env_api_key is not None:
+        api_key, api_key_source = env_api_key, "env"
+    else:
+        assert bbs_secret_id is not None
+        api_key = fetch_api_key_from_secret(
+            bbs_secret_id, _secret_region(bbs_secret_id, aws_region), client=secrets_client
+        )
+        api_key_source = "secrets_manager"
 
     return Settings(
         api_key=api_key,
@@ -280,6 +374,14 @@ def load_settings(
         retry_max_hours=retry_max_hours,
         run_lock_stale_minutes=lock_stale_minutes,
         excluded_season_types=excluded_season_types,
-        aws_region=r.string("AWS_REGION"),
-        s3_bucket_name=r.string("S3_BUCKET_NAME"),
+        aws_region=aws_region,
+        s3_bucket_name=s3_bucket_name,
+        manifest_dir=_resolve_path(project_root, r.string("MANIFEST_DIR", "data/manifests") or "data/manifests"),
+        metadata_backup_dir=_resolve_path(
+            project_root, r.string("METADATA_BACKUP_DIR", "data/metadata_backups") or "data/metadata_backups"
+        ),
+        write_manifest=write_manifest,
+        metadata_backup_enabled=metadata_backup_enabled,
+        bbs_secret_id=bbs_secret_id,
+        api_key_source=api_key_source,
     )

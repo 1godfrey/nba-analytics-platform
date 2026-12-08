@@ -160,7 +160,7 @@ disabled, SSE-S3 encryption, versioning, an HTTPS-only policy, a policy denying
 | `raw/box_scores/` | `raw/box_scores/season=2026/game_date=2026-12-05/game_id=<id>/payload_<sha256>.json` | 3 |
 | `normalized/player_game_stats/` | `normalized/player_game_stats/season=2026/game_date=…/game_id=…/version_<sha256>.jsonl` | 3 |
 | `quarantine/` | `quarantine/season=2026/game_date=…/game_id=…/run_id=…/response.json` | 3 |
-| `manifests/published_games/` | published-version manifest (contract in the root README) | 3 |
+| `manifests/published_versions/` | published-version manifest (contract in the root README) | 3 |
 | `metadata_backups/` | consistent SQLite backups (`sqlite3 .backup`) | 3 |
 | `smoke_tests/` | synthetic infrastructure test objects | 2 |
 

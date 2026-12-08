@@ -354,6 +354,7 @@ class MetadataStore(Protocol):
     ) -> None: ...
     def reserve_api_request(self, usage_date: str, limit: int, now: datetime) -> int: ...
     def get_api_usage(self, usage_date: str) -> int: ...
+    def version_counts(self) -> dict[str, int]: ...
 
 
 class SQLiteMetadataStore:
@@ -399,6 +400,27 @@ class SQLiteMetadataStore:
             yield conn
         finally:
             conn.close()
+
+    def backup_to(self, destination: Path) -> Path:
+        """Write a transactionally consistent copy of the database to ``destination``.
+
+        Uses SQLite's online backup API (never a raw file copy of a live database).
+        ``destination`` must not exist yet.
+        """
+        destination = Path(destination)
+        if destination.exists():
+            raise MetadataError(f"Backup destination already exists: {destination}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        source = self._connect()
+        try:
+            target = sqlite3.connect(destination)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+        finally:
+            source.close()
+        return destination
 
     def initialize(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
