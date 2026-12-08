@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.2.0...v0.3.0) (2026-12-08)
+
+
+### Features
+
+* Phase 3 - S3 ingestion ([4bcb3fe](https://github.com/1godfrey/nba-analytics-platform/commit/4bcb3fe846100f10f3275ddc44ffed11e2880f08))
+* Phase 3 - S3 ingestion ([180351a](https://github.com/1godfrey/nba-analytics-platform/commit/180351a3966b18025937ff38fdf8e7fcdd90c41a))
+
 ## [0.2.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.1.0...v0.2.0) (2026-12-08)
 
 
