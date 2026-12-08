@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.4.0...v0.5.0) (2026-12-08)
+
+
+### Features
+
+* scheduled daily ingestion (EventBridge start 09:00 America/Chicago, host timer, auto-stop) ([ec626ff](https://github.com/1godfrey/nba-analytics-platform/commit/ec626ffe6f02795d103c6b18abc630f726fdda54))
+* Scheduled daily ingestion (EventBridge) ([a378062](https://github.com/1godfrey/nba-analytics-platform/commit/a378062b1f6bdba8e8b437c32d34f652afb60697))
+
+
+### Bug Fixes
+
+* pin scheduler role trust to a project schedule group ([ccfb246](https://github.com/1godfrey/nba-analytics-platform/commit/ccfb2467085426c598af343e0655f287c6e6b407))
+* Pin scheduler role trust to a project schedule group ([ca4c10f](https://github.com/1godfrey/nba-analytics-platform/commit/ca4c10f6772c74dfb5b7f2c923f319cd5c835447))
+
 ## [0.4.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.3.1...v0.4.0) (2026-12-08)
 
 
