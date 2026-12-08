@@ -1,6 +1,6 @@
 [project]
 name = "nba-analytics-platform"
-version = "0.4.0"
+version = "0.5.0"
 description = "End-to-end NBA analytics platform (Phase 1: local Python ingestion)"
 requires-python = ">=3.12"
 
