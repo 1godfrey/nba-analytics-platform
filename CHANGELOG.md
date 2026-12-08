@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.3.1...v0.4.0) (2026-12-08)
+
+
+### Features
+
+* Step 4 documentation ([2c89e0f](https://github.com/1godfrey/nba-analytics-platform/commit/2c89e0f109378abc14bc5681db33402ba14e64a3))
+
 ## [0.3.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.3.0...v0.3.1) (2026-12-08)
 
 
