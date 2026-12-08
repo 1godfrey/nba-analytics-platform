@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.3.0...v0.3.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* Update documentation ([d8188c8](https://github.com/1godfrey/nba-analytics-platform/commit/d8188c8ea688b83f9feb42290169984fa428de6a))
+* Update documentation ([77caced](https://github.com/1godfrey/nba-analytics-platform/commit/77caced94854d26d7359c244949a23d12523c3cc))
+
 ## [0.3.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.2.0...v0.3.0) (2026-12-08)
 
 
