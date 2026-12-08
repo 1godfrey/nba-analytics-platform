@@ -101,7 +101,7 @@ application deploy workflows.
 |---|---|
 | 1. S3 storage adapter, config and tests (local only, no AWS or BBS calls) | **done** (2026-12-08) |
 | 2. Migrate existing local data to S3 | **done** (2026-12-08) |
-| 3. Deploy the ingestion container on EC2 | not started, needs approval |
+| 3. Deploy the ingestion container on EC2 | **done** (2026-12-08, `v0.3.0`) |
 | 4. First cloud ingestion run (uses BBS requests) | not started, needs approval |
 
 What Step 1 added:
@@ -145,6 +145,44 @@ What Step 2 did:
   0 missing files, identical to the local report.
 - From now on EC2 is the only writer. Don't run ingestion from the laptop
   against either backend.
+
+What Step 3 did (deployed through SSM `AWS-RunShellScript`, no SSH, no reboot):
+- **Code:** tag `v0.3.0` is checked out (`--depth 1`) at
+  `/opt/nba-platform/ingestion/releases/v0.3.0`, and it was verified to be
+  commit `f9f875a`. The symlink `ingestion/current` points to it.
+- **Image:** `nba-ingestion:v0.3.0` was built on the host and labelled with the
+  version and commit. The image contains no `.env`.
+- **Metadata:** the SQLite database was restored from the migration backup in
+  `metadata_backups/`. Its SHA-256 matched the S3 checksum, it passed
+  `integrity_check`, and it has 415 games, 323 of them published. It is at
+  `/opt/nba-platform/data/ingestion/metadata/ingestion.db` (owned by `nba`,
+  uid 10001, mode 0640) on the persistent data volume.
+- **Settings:** `/opt/nba-platform/config/ingestion.env` (root:nba 0640)
+  contains no secret values: `STORAGE_MODE=s3`, the bucket, the region and
+  `BBS_SECRET_ID`. The container reads the key from Secrets Manager through the
+  instance role.
+- **Verified from inside the container:** the key loads from Secrets Manager
+  (`ok_has_key`; the value was never printed), and `report --integrity`
+  against S3 shows 0 missing files, identical to the laptop.
+- **Pitfall:** Docker keeps the build-context file modes, and files copied in
+  are owned by root. Sources must stay world-readable (`a+rX`), or the `app`
+  user can't import them. The release folder is still protected by its
+  parent, `/opt/nba-platform/ingestion` (0750).
+
+Running a command on EC2 (as root through SSM; the container runs as uid 10001):
+
+```bash
+docker run --rm --env-file /opt/nba-platform/config/ingestion.env \
+  -v /opt/nba-platform/data/ingestion:/app/data -v /opt/nba-platform/logs:/app/logs \
+  nba-ingestion:v0.3.0 --mode discover --season 2026      # uses BBS requests
+docker run --rm --env-file /opt/nba-platform/config/ingestion.env \
+  -v /opt/nba-platform/data/ingestion:/app/data -v /opt/nba-platform/logs:/app/logs \
+  --entrypoint python nba-ingestion:v0.3.0 -m ingestion.src.report --integrity
+```
+
+To deploy a new release, clone the new tag into `releases/<tag>`, verify the
+commit, build `nba-ingestion:<tag>`, then switch `current`. Never replace the
+database on the data volume.
 
 ## Repository structure (ingestion)
 
