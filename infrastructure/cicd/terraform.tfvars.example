@@ -4,6 +4,11 @@ aws_profile         = "<sso-profile>"
 owner               = "<your-name-or-team>"
 github_owner        = "<github-owner>"
 # github_repository  = "nba-analytics-platform"
+# If GitHub issues immutable-ID subjects (repo:<owner>@<id>/<repo>@<id>:...), set both.
+# Find them at https://api.github.com/repos/<owner>/<repo> ("owner.id" and "id"),
+# or in CloudTrail: the failed AssumeRoleWithWebIdentity event's userIdentity.userName.
+# github_owner_id      = "<OWNER_ID>"
+# github_repository_id = "<REPOSITORY_ID>"
 # github_environment = "dev"
 # If the account already has the GitHub OIDC provider:
 # create_github_oidc_provider       = false

@@ -181,3 +181,32 @@ run "wildcard_owner_rejected" {
 
   expect_failures = [var.github_owner]
 }
+
+run "immutable_id_subjects" {
+  command = plan
+
+  variables {
+    github_owner_id      = "122405001"
+    github_repository_id = "1482744307"
+  }
+
+  assert {
+    condition     = output.plan_subject == "repo:example-owner@122405001/nba-analytics-platform@1482744307:pull_request"
+    error_message = "Plan subject must use the immutable-ID format when IDs are set."
+  }
+
+  assert {
+    condition     = output.apply_subject == "repo:example-owner@122405001/nba-analytics-platform@1482744307:environment:dev"
+    error_message = "Apply subject must use the immutable-ID format when IDs are set."
+  }
+}
+
+run "owner_id_without_repository_id_rejected" {
+  command = plan
+
+  variables {
+    github_owner_id = "122405001"
+  }
+
+  expect_failures = [var.github_repository_id]
+}

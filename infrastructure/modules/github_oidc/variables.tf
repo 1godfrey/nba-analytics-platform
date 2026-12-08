@@ -54,6 +54,33 @@ variable "github_repository" {
   }
 }
 
+variable "github_owner_id" {
+  description = "Numeric GitHub owner ID. Set together with github_repository_id when GitHub issues OIDC subjects in the immutable-ID format (repo:<owner>@<owner_id>/<repo>@<repo_id>:...)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.github_owner_id == null || can(regex("^[0-9]{1,20}$", var.github_owner_id))
+    error_message = "github_owner_id must be numeric."
+  }
+}
+
+variable "github_repository_id" {
+  description = "Numeric GitHub repository ID (see github_owner_id)."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.github_repository_id == null || can(regex("^[0-9]{1,20}$", var.github_repository_id))
+    error_message = "github_repository_id must be numeric."
+  }
+
+  validation {
+    condition     = (var.github_repository_id == null) == (var.github_owner_id == null)
+    error_message = "Set both github_owner_id and github_repository_id, or neither."
+  }
+}
+
 variable "github_environment" {
   description = "Protected GitHub environment whose jobs may assume the apply role."
   type        = string

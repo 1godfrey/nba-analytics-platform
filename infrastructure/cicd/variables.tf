@@ -48,6 +48,18 @@ variable "github_repository" {
   default     = "nba-analytics-platform"
 }
 
+variable "github_owner_id" {
+  description = "Numeric GitHub owner ID, for immutable-ID OIDC subjects (set with github_repository_id)."
+  type        = string
+  default     = null
+}
+
+variable "github_repository_id" {
+  description = "Numeric GitHub repository ID, for immutable-ID OIDC subjects (set with github_owner_id)."
+  type        = string
+  default     = null
+}
+
 variable "github_environment" {
   description = "Protected GitHub environment for applies."
   type        = string

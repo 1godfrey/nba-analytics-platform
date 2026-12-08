@@ -203,6 +203,14 @@ Notes:
   `Resource: "*"`: `ec2:Describe*` and `logs:DescribeLogGroups`. These are
   read-only.
 - **GitHub trust:**
+  - GitHub issues this repository's tokens with **immutable IDs** in the subject:
+    `repo:1godfrey@122405001/nba-analytics-platform@1482744307:pull_request`.
+    `github_owner_id` and `github_repository_id` in `cicd/terraform.tfvars`
+    make the trust match that format. A re-created repository with the same
+    name gets a new ID and is not trusted. If `configure-aws-credentials` fails
+    with "Not authorized to perform sts:AssumeRoleWithWebIdentity", look up the
+    failed `AssumeRoleWithWebIdentity` event in CloudTrail (us-east-2):
+    `userIdentity.userName` is the subject GitHub actually sent.
   - The plan role trusts only `pull_request` tokens from this repository. Fork
     PRs get no OIDC token, and the workflow skips them anyway.
   - The apply role trusts only jobs that declare `environment: dev`. Restrict

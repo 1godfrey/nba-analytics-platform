@@ -24,11 +24,19 @@ locals {
     : var.existing_oidc_provider_arn
   )
   repo = "${var.github_owner}/${var.github_repository}"
+  # GitHub may issue subjects that pin the owner and repository IDs, e.g.
+  #   repo:octo@123/app@456:pull_request
+  # so a deleted and re-created repository with the same name cannot assume the roles.
+  subject_repo = (
+    var.github_repository_id != null
+    ? "${var.github_owner}@${var.github_owner_id}/${var.github_repository}@${var.github_repository_id}"
+    : local.repo
+  )
 
   # pull_request events from branches of this repository. Fork PRs never
   # receive an OIDC token, and the workflow skips them as well.
-  plan_subject  = "repo:${local.repo}:pull_request"
-  apply_subject = "repo:${local.repo}:environment:${var.github_environment}"
+  plan_subject  = "repo:${local.subject_repo}:pull_request"
+  apply_subject = "repo:${local.subject_repo}:environment:${var.github_environment}"
 
   arn    = "arn:${var.partition}"
   acct   = var.account_id
