@@ -67,6 +67,34 @@ BOX_SCORE_EXCLUDED_SEASON_TYPES=Pre Season   # comma-separated, case-insensitive
 - dbt must still filter `season_type = 'Regular Season'`; the ingestion setting
   controls API spend, not analytical scope.
 
+## Phase 2: AWS infrastructure (applied to dev)
+
+Terraform for the AWS footprint lives in [infrastructure/](infrastructure/README.md):
+- remote state (an S3 bucket with native lock files);
+- one VPC and public subnet with no NAT gateway and no inbound rules;
+- a private, versioned, encrypted data bucket using the Phase 1 key layout
+  without the `data/` prefix;
+- a least-privilege EC2 runtime role with no deletes and no state access;
+- an AL2023 t3.medium host managed only through SSM, with IMDSv2 and a separate
+  persistent encrypted data volume;
+- a BBS secret container (no value in Terraform);
+- CloudWatch log groups with 7-day retention;
+- a $50 monthly budget with alerts;
+- GitHub OIDC roles in a separate, human-applied `cicd` root: a read-only plan
+  role for pull requests and a scoped apply role (permissions boundary plus
+  explicit denies) for merges to `main`;
+- a GitHub Actions workflow (`.github/workflows/terraform-dev.yml`): plan on PRs
+  into `main`, apply on merge.
+
+| Status | Detail |
+|---|---|
+| Implemented and statically validated | `terraform fmt` and `validate` for the bootstrap, cicd and dev roots; offline `terraform test` cases (mock provider); PowerShell scripts for validate, plan, plan review and smoke testing |
+| Applied 2026-12-07 | bootstrap (7), cicd (15) and dev (29 resources) in us-east-2; smoke test 72 pass / 0 fail; BBS secret value, reboot test and GitHub settings pending |
+| Estimated cost | about $37/month running 24×7, about $9/month if stopped when idle. t3.large would exceed $50 |
+
+Not in Phase 2: the S3Storage adapter, data migration, Airflow, Snowflake, dbt and
+application deploy workflows.
+
 ## Repository structure (ingestion)
 
 ```text
@@ -562,10 +590,14 @@ the game's `latest_content_hash`, `raw_file_path`, `normalized_file_path`,
    with `If-None-Match: *` (or a head-then-put) so content-addressed objects are
    never overwritten; `exists()` becomes `HeadObject`.
 2. Select it with `STORAGE_MODE=s3`, `S3_BUCKET_NAME`, `AWS_REGION`.
-3. Migrate history by copying `data/` to the bucket preserving relative keys
-   (`aws s3 sync data/ s3://<bucket>/`), then rewrite the stored `data/` prefix
-   in the copied metadata, or keep it and strip it in `S3Storage`. Verify with
-   `report --integrity` adapted to S3. Nothing is deleted locally.
+3. Migrate history by copying `data/raw`, `data/normalized` and
+   `data/quarantine` to the same-named prefixes, keeping their keys
+   (`aws s3 sync data/raw s3://<bucket>/raw`, and so on). Keep the stored
+   `data/…` locations in metadata and strip the `data/` prefix inside
+   `S3Storage`; do not rewrite history. SQLite goes to the EC2 data volume via
+   `metadata_backups/`, not as a data prefix. Verify with `report --integrity`
+   adapted to S3. Nothing is deleted locally. Full steps:
+   [infrastructure/README.md › Phase 3 handoff](infrastructure/README.md#phase-3-handoff-s3-storage-adapter).
 4. Metadata stays in SQLite (on the EC2 volume, backed up to S3) until a
    Snowflake `MetadataStore` exists. Windows coupling is limited to the dev
    environment; paths in metadata are already POSIX.

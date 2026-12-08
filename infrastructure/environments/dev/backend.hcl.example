@@ -1,0 +1,10 @@
+# Copy to backend.hcl (git-ignored) and fill in the bucket name printed by
+#   terraform -chdir=infrastructure/bootstrap output -raw dev_backend_hcl
+bucket       = "nba-analytics-platform-tfstate-<ACCOUNT_ID>-us-east-2"
+key          = "nba-analytics-platform/dev/terraform.tfstate"
+region       = "us-east-2"
+encrypt      = true
+use_lockfile = true # native S3 lock object (<key>.tflock); no DynamoDB table
+
+# Only if you use a named AWS CLI profile (IAM Identity Center recommended):
+# profile = "<your-profile>"

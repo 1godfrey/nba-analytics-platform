@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (git-ignored). No credentials here.
+expected_account_id = "<12-DIGIT-AWS-ACCOUNT-ID>"
+owner               = "<your-name-or-team>"
+# aws_profile       = "<sso-profile-name>"
+# aws_region        = "us-east-2"
