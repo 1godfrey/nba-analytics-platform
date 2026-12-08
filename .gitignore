@@ -39,17 +39,25 @@ logs/
 *.db-shm
 *.db-journal
 
-# Terraform (.terraform.lock.hcl SHOULD be committed)
-.terraform/
+# Terraform (root .terraform.lock.hcl files SHOULD be committed)
+**/.terraform/
 *.tfstate
 *.tfstate.*
 *.tfplan
+*.tfplan.json
 tfplan
 *.tfvars
 *.tfvars.json
+*.auto.tfvars
+*.auto.tfvars.json
+terraform.tfvars
+terraform.tfvars.json
 !*.example.tfvars
+backend.hcl
 crash.log
 crash.*.log
+# Lock files created by `terraform test` inside reusable modules (roots pin versions)
+infrastructure/modules/**/.terraform.lock.hcl
 
 # dbt
 target/

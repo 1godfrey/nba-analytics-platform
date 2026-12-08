@@ -1,0 +1,7 @@
+# Copy to backend.hcl (git-ignored).
+bucket       = "nba-analytics-platform-tfstate-<ACCOUNT_ID>-us-east-2"
+key          = "nba-analytics-platform/cicd/terraform.tfstate"
+region       = "us-east-2"
+encrypt      = true
+use_lockfile = true
+profile      = "<sso-profile>"

@@ -1,0 +1,228 @@
+#!/bin/bash
+# NBA Analytics Platform - EC2 host bootstrap (Amazon Linux 2023).
+#
+# Rendered by Terraform into EC2 user data. Idempotent: cloud-init runs it once
+# at first boot; rerun manually with:  sudo /usr/local/sbin/nba-bootstrap.sh
+#
+# Contains NO secrets and never reads any. It does not install Airflow and does
+# not start ingestion. Output: /var/log/nba-bootstrap.log (also uploaded to the
+# CloudWatch log group below) and /var/lib/nba-platform/bootstrap-status.json.
+
+set -Eeuo pipefail
+umask 022
+
+REGION="${aws_region}"
+DATA_VOLUME_ID="${data_volume_id}"
+PLATFORM_ROOT="${platform_root}"
+DATA_DIR="${data_mount_point}"
+APP_UID="${app_uid}"
+COMPOSE_VERSION="${compose_version}"
+COMPOSE_SHA256="${compose_sha256}"
+BOOTSTRAP_LOG_GROUP="${bootstrap_log_group}"
+BOOTSTRAP_VERSION="1"
+
+LOG_FILE=/var/log/nba-bootstrap.log
+STATUS_DIR=/var/lib/nba-platform
+STATUS_FILE="$STATUS_DIR/bootstrap-status.json"
+SELF=/usr/local/sbin/nba-bootstrap.sh
+COMPOSE_PLUGIN=/usr/local/lib/docker/cli-plugins/docker-compose
+
+touch "$LOG_FILE" && chmod 0640 "$LOG_FILE"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+log() { echo "[nba-bootstrap $(date -u +%FT%TZ)] $*"; }
+
+write_status() {
+  mkdir -p "$STATUS_DIR"
+  printf '{"status":"%s","bootstrap_version":"%s","finished_at":"%s","detail":"%s"}\n' \
+    "$1" "$BOOTSTRAP_VERSION" "$(date -u +%FT%TZ)" "$2" > "$STATUS_FILE"
+}
+
+imds() {
+  local token
+  token=$(curl -sS -X PUT http://169.254.169.254/latest/api/token \
+    -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+  curl -sS -H "X-aws-ec2-metadata-token: $token" "http://169.254.169.254/latest/meta-data/$1"
+}
+
+# Uploads this run's log to CloudWatch Logs. Best effort: never fails the run.
+upload_log() {
+  local instance_id stream events
+  instance_id=$(imds instance-id 2>/dev/null || echo unknown-instance)
+  stream="$instance_id/$(date -u +%Y%m%dT%H%M%SZ)"
+  events=$(mktemp)
+  python3 - "$LOG_FILE" "$events" <<'PY' || return 0
+import json, sys, time
+lines = open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines()[-2000:]
+now = int(time.time() * 1000)
+events = [{"timestamp": now, "message": (l[:8000] or " ")} for l in lines] or [{"timestamp": now, "message": "empty log"}]
+# Stay under the 1 MB PutLogEvents batch limit.
+out, size = [], 0
+for e in reversed(events):
+    size += len(e["message"].encode()) + 26
+    if size > 900_000:
+        break
+    out.append(e)
+json.dump(list(reversed(out)), open(sys.argv[2], "w"))
+PY
+  if aws logs create-log-stream --region "$REGION" --log-group-name "$BOOTSTRAP_LOG_GROUP" \
+       --log-stream-name "$stream" >/dev/null 2>&1 &&
+     aws logs put-log-events --region "$REGION" --log-group-name "$BOOTSTRAP_LOG_GROUP" \
+       --log-stream-name "$stream" --log-events "file://$events" >/dev/null 2>&1; then
+    log "uploaded log to $BOOTSTRAP_LOG_GROUP:$stream"
+  else
+    log "WARNING: could not upload log to CloudWatch (non-fatal)"
+  fi
+  rm -f "$events"
+}
+
+on_error() {
+  local code=$? line=$1
+  log "FAILED at line $line (exit $code). See $LOG_FILE"
+  write_status failed "line $line exit $code"
+  upload_log || true
+  exit "$code"
+}
+trap 'on_error $LINENO' ERR
+
+log "starting bootstrap v$BOOTSTRAP_VERSION"
+
+# --- 0. install this script for reruns --------------------------------------
+if [ "$(readlink -f "$0")" != "$SELF" ]; then
+  install -m 0750 -o root -g root "$0" "$SELF"
+fi
+
+# --- 1. packages (Amazon Linux 2023 repositories only) -----------------------
+log "installing packages"
+dnf -y -q install docker git jq lsof sysstat xfsprogs nvme-cli awscli-2 amazon-ssm-agent python3
+docker --version
+git --version
+aws --version
+
+# --- 2. Docker Compose v2 plugin (not packaged for AL2023): pinned + verified -
+if [ -x "$COMPOSE_PLUGIN" ] && echo "$COMPOSE_SHA256  $COMPOSE_PLUGIN" | sha256sum -c --quiet - 2>/dev/null; then
+  log "docker compose $COMPOSE_VERSION already installed"
+else
+  log "installing docker compose $COMPOSE_VERSION"
+  tmp=$(mktemp)
+  curl -fsSL --retry 5 --retry-delay 3 -o "$tmp" \
+    "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-x86_64"
+  echo "$COMPOSE_SHA256  $tmp" | sha256sum -c --quiet -
+  install -D -m 0755 -o root -g root "$tmp" "$COMPOSE_PLUGIN"
+  rm -f "$tmp"
+fi
+
+# --- 3. service account matching the container user (uid/gid 10001) ---------
+getent group nba >/dev/null || groupadd --system --gid "$APP_UID" nba
+id nba >/dev/null 2>&1 || useradd --system --uid "$APP_UID" --gid nba \
+  --home-dir "$PLATFORM_ROOT" --no-create-home --shell /sbin/nologin nba
+
+# --- 4. persistent data volume ----------------------------------------------
+# Located by EBS volume ID (NVMe serial), never by /dev/xvdf or /dev/nvme1n1,
+# whose names are not stable on Nitro instances.
+vol_serial=$(echo "$DATA_VOLUME_ID" | tr -d '-')
+dev_link="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_$vol_serial"
+log "waiting for data volume $DATA_VOLUME_ID ($dev_link)"
+for _ in $(seq 1 90); do
+  [ -e "$dev_link" ] && break
+  sleep 5
+done
+if [ ! -e "$dev_link" ]; then
+  log "data volume $DATA_VOLUME_ID is not attached after 450 s"
+  false
+fi
+dev=$(readlink -f "$dev_link")
+root_disk=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)")
+if [ "$(basename "$dev")" = "$root_disk" ]; then
+  log "refusing to use the root disk ($dev) as the data volume"
+  false
+fi
+
+fstype=$(blkid -p -o value -s TYPE "$dev" 2>/dev/null || true)
+pttype=$(blkid -p -o value -s PTTYPE "$dev" 2>/dev/null || true)
+if [ -z "$fstype" ] && [ -z "$pttype" ]; then
+  log "data volume has no filesystem: creating XFS (first use only)"
+  mkfs.xfs -q -L nba-data "$dev"
+  fstype=xfs
+elif [ -n "$pttype" ] && [ -z "$fstype" ]; then
+  log "data volume has a partition table ($pttype) but no filesystem: refusing to touch it"
+  false
+else
+  log "data volume already has a $fstype filesystem: it will NOT be formatted"
+fi
+uuid=$(blkid -o value -s UUID "$dev")
+
+mkdir -p "$DATA_DIR"
+if ! mountpoint -q "$DATA_DIR"; then
+  # Make the empty mount-point directory immutable: if the volume is ever
+  # missing, writes to $DATA_DIR fail instead of landing on the root disk.
+  chattr +i "$DATA_DIR"
+fi
+
+fstab_line="UUID=$uuid $DATA_DIR $fstype defaults,nofail,x-systemd.device-timeout=60s 0 2"
+if ! grep -qxF "$fstab_line" /etc/fstab; then
+  log "updating /etc/fstab"
+  cp /etc/fstab "/etc/fstab.bak.$(date -u +%Y%m%dT%H%M%SZ)"
+  awk -v mp="$DATA_DIR" '$2 != mp' /etc/fstab > /etc/fstab.nba.tmp
+  echo "$fstab_line" >> /etc/fstab.nba.tmp
+  cat /etc/fstab.nba.tmp > /etc/fstab
+  rm -f /etc/fstab.nba.tmp
+  systemctl daemon-reload
+fi
+mountpoint -q "$DATA_DIR" || mount "$DATA_DIR"
+mountpoint -q "$DATA_DIR"
+[ -f "$DATA_DIR/.nba-data-volume" ] || echo "$DATA_VOLUME_ID" > "$DATA_DIR/.nba-data-volume"
+chown nba:nba "$DATA_DIR"
+chmod 0750 "$DATA_DIR"
+log "data volume mounted: $(findmnt -no SOURCE,TARGET,FSTYPE,OPTIONS "$DATA_DIR")"
+
+# Guard for future services: ExecStartPre=/usr/local/sbin/nba-require-data-volume
+cat > /usr/local/sbin/nba-require-data-volume <<EOF
+#!/bin/bash
+# Exits non-zero unless the persistent NBA data volume is mounted.
+mountpoint -q "$DATA_DIR" && [ -f "$DATA_DIR/.nba-data-volume" ] || {
+  echo "NBA data volume is not mounted at $DATA_DIR" >&2; exit 1; }
+EOF
+chmod 0755 /usr/local/sbin/nba-require-data-volume
+
+# --- 5. directory layout ------------------------------------------------------
+install -d -m 0755 -o root -g nba "$PLATFORM_ROOT"
+install -d -m 0750 -o root -g nba "$PLATFORM_ROOT/config"
+for d in logs airflow ingestion; do
+  install -d -m 0750 -o nba -g nba "$PLATFORM_ROOT/$d"
+done
+for d in ingestion airflow backups; do
+  install -d -m 0750 -o nba -g nba "$DATA_DIR/$d"
+done
+
+# --- 6. Docker (local unix socket only; never exposed on TCP) -----------------
+install -d -m 0755 /etc/docker /etc/systemd/system/docker.service.d
+cat > /etc/docker/daemon.json.nba <<'EOF'
+{
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "10m", "max-file": "3" },
+  "live-restore": true
+}
+EOF
+if ! cmp -s /etc/docker/daemon.json.nba /etc/docker/daemon.json; then
+  mv /etc/docker/daemon.json.nba /etc/docker/daemon.json
+  docker_changed=1
+else
+  rm -f /etc/docker/daemon.json.nba
+fi
+cat > /etc/systemd/system/docker.service.d/10-nba-data-volume.conf <<EOF
+[Unit]
+# Containers must not start (and write to the root disk) without the data volume.
+RequiresMountsFor=$DATA_DIR
+EOF
+systemctl daemon-reload
+systemctl enable --now docker
+if [ "$${docker_changed:-0}" = 1 ]; then systemctl restart docker; fi
+systemctl enable --now amazon-ssm-agent
+systemctl is-active --quiet docker
+systemctl is-active --quiet amazon-ssm-agent
+docker compose version
+
+write_status succeeded "ok"
+log "bootstrap succeeded"
+upload_log

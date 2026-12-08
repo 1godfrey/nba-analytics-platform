@@ -1,0 +1,271 @@
+# Terraform for infrastructure/environments/dev.
+#
+#   pull_request -> main : fmt/validate/test, then `terraform plan` (read-only role),
+#                          plan posted as a PR comment and job summary.
+#   push to main (merge) : fmt/validate/test, then plan + apply in the protected
+#                          "dev" environment (apply role). Destroys/replacements are
+#                          refused here and must be applied manually.
+#
+# Not managed here: infrastructure/bootstrap and infrastructure/cicd (human-applied).
+#
+# Required repository settings (Settings -> Secrets and variables -> Actions):
+#   variables: AWS_ACCOUNT_ID, TF_OWNER, TF_STATE_BUCKET, TF_PLAN_ROLE_ARN, TF_APPLY_ROLE_ARN
+#   secret:    BUDGET_ALERT_EMAIL
+# and an environment named "dev" (Settings -> Environments) whose deployment
+# branches are limited to main (optionally with required reviewers).
+#
+# The repository is public: plan files are never uploaded as artifacts, and the
+# budget email is a sensitive Terraform variable so it is redacted in plan output.
+
+name: terraform-dev
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infrastructure/**"
+      - ".github/workflows/terraform-dev.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/**"
+      - ".github/workflows/terraform-dev.yml"
+  workflow_dispatch: {} # manual re-run on main (apply job runs only for refs/heads/main)
+
+permissions:
+  contents: read
+
+concurrency:
+  # One apply at a time and never cancelled; PR plans supersede older plans of the same PR.
+  group: terraform-dev-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TF_VERSION: "1.12.2"
+  AWS_REGION: us-east-2
+  TF_DIR: infrastructure/environments/dev
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  static:
+    name: fmt / validate / test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Provider plugin cache
+        run: |
+          mkdir -p "$HOME/.terraform.d/plugin-cache"
+          echo "TF_PLUGIN_CACHE_DIR=$HOME/.terraform.d/plugin-cache" >> "$GITHUB_ENV"
+
+      - name: terraform fmt
+        run: terraform -chdir=infrastructure fmt -check -recursive -diff
+
+      - name: terraform validate (all roots, no backend, no AWS)
+        run: |
+          for root in bootstrap cicd environments/dev; do
+            echo "::group::validate $root"
+            terraform -chdir="infrastructure/$root" init -backend=false -input=false
+            terraform -chdir="infrastructure/$root" validate
+            echo "::endgroup::"
+          done
+
+      - name: terraform test (modules, mock provider, no AWS)
+        run: |
+          for dir in infrastructure/modules/*/; do
+            if [ -d "$dir/tests" ]; then
+              echo "::group::test $dir"
+              terraform -chdir="$dir" init -backend=false -input=false
+              terraform -chdir="$dir" test
+              echo "::endgroup::"
+            fi
+          done
+
+  plan:
+    name: plan (pull request)
+    needs: static
+    # Same-repository PRs only; fork PRs get no OIDC token and are not trusted.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      TF_VAR_expected_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_VAR_owner: ${{ vars.TF_OWNER }}
+      TF_VAR_budget_notification_emails: '["${{ secrets.BUDGET_ALERT_EMAIL }}"]'
+      TF_VAR_budget_cost_filter_tag: '{ key = "Project", value = "nba-analytics-platform" }'
+      STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: Check repository configuration
+        run: |
+          missing=0
+          for v in TF_VAR_expected_account_id TF_VAR_owner STATE_BUCKET; do
+            if [ -z "${!v}" ]; then echo "::error::repository variable for $v is not set"; missing=1; fi
+          done
+          if [ "$TF_VAR_budget_notification_emails" = '[""]' ]; then echo "::error::secret BUDGET_ALERT_EMAIL is not set"; missing=1; fi
+          exit $missing
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TF_PLAN_ROLE_ARN }}
+          role-session-name: gha-plan-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        run: |
+          cat > "$TF_DIR/backend.hcl" <<EOF
+          bucket       = "$STATE_BUCKET"
+          key          = "nba-analytics-platform/dev/terraform.tfstate"
+          region       = "$AWS_REGION"
+          encrypt      = true
+          use_lockfile = true
+          EOF
+          terraform -chdir="$TF_DIR" init -backend-config=backend.hcl
+
+      - name: terraform plan
+        id: plan
+        run: |
+          set +e
+          terraform -chdir="$TF_DIR" plan -lock-timeout=5m -no-color -detailed-exitcode -out=tfplan
+          code=$?
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 1 ]; then exit 1; fi
+          terraform -chdir="$TF_DIR" show -no-color tfplan > plan.txt
+          terraform -chdir="$TF_DIR" show -json tfplan > plan.json
+          deletes=$(jq '[.resource_changes[] | select(.change.actions | index("delete"))] | length' plan.json)
+          echo "deletes=$deletes" >> "$GITHUB_OUTPUT"
+          summary=$(grep -E '^(Plan:|No changes\.)' plan.txt | tail -n1 || true)
+          echo "summary=${summary:-see job log}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### terraform plan (dev)"
+            echo "${summary}"
+            if [ "$deletes" -gt 0 ]; then echo "**$deletes resource(s) would be destroyed or replaced. The merge-time apply will refuse this; apply manually after review.**"; fi
+            echo '```'
+            head -c 60000 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f plan.json "$TF_DIR/tfplan"
+
+      - name: Comment plan on the pull request
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PLAN_SUMMARY: ${{ steps.plan.outputs.summary }}
+          PLAN_DELETES: ${{ steps.plan.outputs.deletes }}
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- terraform-dev-plan -->';
+            let plan = fs.readFileSync('plan.txt', 'utf8');
+            if (plan.length > 60000) plan = plan.slice(0, 60000) + '\n... (truncated; see the job summary)';
+            const warn = Number(process.env.PLAN_DELETES) > 0
+              ? `\n> [!WARNING]\n> ${process.env.PLAN_DELETES} resource(s) would be destroyed or replaced. CI will not apply this; apply manually after review.\n`
+              : '';
+            const body = `${marker}\n### terraform plan: dev\n**${process.env.PLAN_SUMMARY}** · commit ${context.sha.slice(0, 7)} · [run](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})\n${warn}\n<details><summary>Show plan</summary>\n\n\`\`\`terraform\n${plan}\n\`\`\`\n</details>`;
+            const { data: comments } = await github.rest.issues.listComments({ ...context.repo, issue_number: context.issue.number, per_page: 100 });
+            const existing = comments.find(c => c.user.type === 'Bot' && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            }
+
+  apply:
+    name: apply (main)
+    needs: static
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: dev # protected: deployment branches = main (+ optional required reviewers)
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_VAR_expected_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_VAR_owner: ${{ vars.TF_OWNER }}
+      TF_VAR_budget_notification_emails: '["${{ secrets.BUDGET_ALERT_EMAIL }}"]'
+      TF_VAR_budget_cost_filter_tag: '{ key = "Project", value = "nba-analytics-platform" }'
+      STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.TF_APPLY_ROLE_ARN }}
+          role-session-name: gha-apply-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init
+        run: |
+          cat > "$TF_DIR/backend.hcl" <<EOF
+          bucket       = "$STATE_BUCKET"
+          key          = "nba-analytics-platform/dev/terraform.tfstate"
+          region       = "$AWS_REGION"
+          encrypt      = true
+          use_lockfile = true
+          EOF
+          terraform -chdir="$TF_DIR" init -backend-config=backend.hcl
+
+      - name: terraform plan
+        id: plan
+        run: |
+          set +e
+          terraform -chdir="$TF_DIR" plan -lock-timeout=5m -no-color -detailed-exitcode -out=tfplan
+          code=$?
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 1 ]; then exit 1; fi
+          terraform -chdir="$TF_DIR" show -no-color tfplan > plan.txt
+          {
+            echo "### terraform plan (dev, applying)"
+            grep -E '^(Plan:|No changes\.)' plan.txt | tail -n1 || true
+            echo '```'
+            head -c 60000 plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Refuse destroys and replacements
+        if: steps.plan.outputs.exitcode == '2'
+        run: |
+          deletes=$(terraform -chdir="$TF_DIR" show -json tfplan | jq -r '.resource_changes[] | select(.change.actions | index("delete")) | .address')
+          if [ -n "$deletes" ]; then
+            echo "::error::This plan destroys or replaces resources; CI does not apply that. Apply manually after review:"
+            echo "$deletes"
+            exit 1
+          fi
+
+      - name: terraform apply
+        if: steps.plan.outputs.exitcode == '2'
+        run: terraform -chdir="$TF_DIR" apply -input=false -lock-timeout=5m -no-color tfplan
+
+      - name: No changes
+        if: steps.plan.outputs.exitcode == '0'
+        run: echo "No changes. Your infrastructure matches the configuration." >> "$GITHUB_STEP_SUMMARY"

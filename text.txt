@@ -20,3 +20,41 @@ Get-Content .env | ForEach-Object {
 ---------------------
 
 $env:BBS_API_KEY
+
+
+AWS:
+admin account: admin / 123!Txxxxxxxxx
+user account: senses10k@gmail.com / 123!Txxxxxxxxx
+
+AWS access portal URLs:
+dual stack: https://ssoins-668478d399dd62bc.portal.us-east-2.app.aws
+regional IPV4: https://ssoins-668478d399dd62bc.us-east-2.portal.amazonaws.com
+IPv4-only: https://d-9a67412a8a.awsapps.com/start
+SSO region: us-east-2
+AWS account ID: 194722411070
+Permission set: AdministratorAccess
+SSO session name: personal-aws
+
+Verify AWS config file: Get-Content "$env:USERPROFILE\.aws\config"
+
+Log in AWS: aws sso login --profile admin
+
+>> aws sts get-caller-identity --profile admin
+{                                                                                                                                           
+    "UserId": "AROAS2VS4GI7MWPDZ574L:admin",
+    "Account": "194722411070",
+    "Arn": "arn:aws:sts::194722411070:assumed-role/AWSReservedSSO_AdministratorAccess_c5c8a244ba4755b3/admin"
+}
+
+What's running
+Instance	i-018b3831af533e7a7 (t3.medium, setup finished at 04:25 UTC)
+Data volume	vol-0062cb9f81e94afeb, XFS, mounted at /opt/nba-platform/data
+Data bucket	nba-analytics-data-194722411070-dev
+BBS secret	nba-analytics-platform/dev/bbs-api (exists, but has no value yet)
+Budget	nba-analytics-platform-dev-monthly-cost, $50, alerts confirmed going to your email
+
+Start Instance
+aws ec2 start-instances --instance-ids i-018b3831af533e7a7 --profile admin
+
+Stop Instance
+aws ec2 stop-instances --instance-ids i-018b3831af533e7a7 --profile admin
