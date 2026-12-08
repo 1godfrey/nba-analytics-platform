@@ -23,6 +23,8 @@ variables {
   budget_name                 = "nba-analytics-platform-dev-monthly-cost"
   runtime_role_name           = "nba-analytics-platform-dev-ec2-runtime"
   runtime_boundary_policy_arn = "arn:aws:iam::111111111111:policy/nba-analytics-platform-dev-ec2-runtime-boundary"
+  scheduler_role_name         = "nba-analytics-platform-dev-scheduler"
+  ingestion_schedule_name     = "nba-analytics-platform-dev-ingestion-start"
 }
 
 run "trusts_are_exact_and_separate" {
@@ -95,7 +97,7 @@ run "apply_policies_are_scoped" {
   # No allow statement grants a whole service.
   assert {
     condition = alltrue(flatten([
-      for d in [data.aws_iam_policy_document.apply_core, data.aws_iam_policy_document.apply_ec2, data.aws_iam_policy_document.read] :
+      for d in [data.aws_iam_policy_document.apply_core, data.aws_iam_policy_document.apply_ec2, data.aws_iam_policy_document.apply_scheduler, data.aws_iam_policy_document.read] :
       [for s in d.statement : [for a in s.actions : !endswith(a, ":*") && a != "*"]]
     ]))
     error_message = "No service-wide wildcard actions in allow policies."
@@ -133,6 +135,42 @@ run "apply_policies_are_scoped" {
       anytrue([for c in s.condition : c.variable == "aws:RequestedRegion"]) if s.sid != "TagOnCreate"
     ])
     error_message = "EC2 writes must be limited to the configured region."
+  }
+}
+
+run "scheduler_policy_is_one_schedule_and_pass_to_scheduler_only" {
+  command = plan
+
+  assert {
+    condition = alltrue(flatten([
+      for s in data.aws_iam_policy_document.apply_scheduler.statement :
+      [for r in s.resources : r == "arn:aws:scheduler:us-east-2:111111111111:schedule/default/nba-analytics-platform-dev-ingestion-start"]
+      if anytrue([for a in s.actions : startswith(a, "scheduler:")])
+    ]))
+    error_message = "Schedule writes must target the one named schedule."
+  }
+
+  assert {
+    condition = alltrue([
+      for s in data.aws_iam_policy_document.apply_scheduler.statement :
+      join(",", sort(tolist(s.actions))) == "iam:PassRole" &&
+      join(",", sort(tolist(s.resources))) == "arn:aws:iam::111111111111:role/nba-analytics-platform-dev-scheduler" &&
+      anytrue([for c in s.condition : c.variable == "iam:PassedToService" && join(",", sort(tolist(c.values))) == "scheduler.amazonaws.com"])
+      if anytrue([for a in s.actions : startswith(a, "iam:")])
+    ])
+    error_message = "The apply role may pass only the scheduler role, and only to EventBridge Scheduler."
+  }
+
+  assert {
+    condition = !anytrue(flatten([
+      for s in data.aws_iam_policy_document.apply_scheduler.statement : [for a in s.actions : a != "iam:PassRole" && startswith(a, "iam:")]
+    ]))
+    error_message = "The scheduler policy must not grant other IAM actions."
+  }
+
+  assert {
+    condition     = toset(keys(aws_iam_role_policy_attachment.apply)) == toset(["read", "guardrails", "apply_core", "apply_ec2", "apply_scheduler"])
+    error_message = "The apply role gets exactly the read, guardrail, core, EC2 and scheduler policies."
   }
 }
 

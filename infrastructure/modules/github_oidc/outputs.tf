@@ -26,9 +26,10 @@ output "apply_subject" {
 output "policy_documents" {
   description = "Rendered policy JSON (for size checks and review)."
   value = {
-    read       = data.aws_iam_policy_document.read.json
-    guardrails = data.aws_iam_policy_document.guardrails.json
-    apply_core = data.aws_iam_policy_document.apply_core.json
-    apply_ec2  = data.aws_iam_policy_document.apply_ec2.json
+    read            = data.aws_iam_policy_document.read.json
+    guardrails      = data.aws_iam_policy_document.guardrails.json
+    apply_core      = data.aws_iam_policy_document.apply_core.json
+    apply_ec2       = data.aws_iam_policy_document.apply_ec2.json
+    apply_scheduler = data.aws_iam_policy_document.apply_scheduler.json
   }
 }

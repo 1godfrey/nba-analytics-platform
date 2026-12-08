@@ -95,7 +95,7 @@ Terraform for the AWS footprint lives in [infrastructure/](infrastructure/README
 Not in Phase 2: the S3Storage adapter, data migration, Airflow, Snowflake, dbt and
 application deploy workflows.
 
-## Phase 3: ingestion on S3 (in progress)
+## Phase 3: ingestion on S3 (complete, 2026-12-08)
 
 | Step | Status |
 |---|---|

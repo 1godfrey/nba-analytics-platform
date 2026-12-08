@@ -1,0 +1,4 @@
+# Files installed on the Linux host must keep LF line endings on any checkout.
+deploy/** text eol=lf
+*.sh text eol=lf
+*.tftpl text eol=lf

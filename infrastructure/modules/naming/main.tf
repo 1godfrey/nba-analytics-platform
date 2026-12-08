@@ -64,6 +64,16 @@ output "runtime_role_name" {
   value       = "${local.prefix}-ec2-runtime"
 }
 
+output "scheduler_role_name" {
+  description = "Role EventBridge Scheduler assumes to start the instance (created in the cicd root)."
+  value       = "${local.prefix}-scheduler"
+}
+
+output "ingestion_schedule_name" {
+  description = "EventBridge Scheduler schedule that starts the instance for the daily ingestion run."
+  value       = "${local.prefix}-ingestion-start"
+}
+
 output "runtime_boundary_policy_name" {
   description = "Permissions boundary policy for the runtime role."
   value       = "${local.prefix}-ec2-runtime-boundary"

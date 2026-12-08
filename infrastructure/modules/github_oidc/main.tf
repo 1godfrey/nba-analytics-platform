@@ -156,6 +156,12 @@ resource "aws_iam_policy" "apply_ec2" {
   policy      = data.aws_iam_policy_document.apply_ec2.json
 }
 
+resource "aws_iam_policy" "apply_scheduler" {
+  name        = "${var.name_prefix}-tf-apply-scheduler"
+  description = "Terraform apply: the daily ingestion start schedule and passing its start-only role to EventBridge Scheduler"
+  policy      = data.aws_iam_policy_document.apply_scheduler.json
+}
+
 resource "aws_iam_role_policy_attachment" "plan" {
   for_each = {
     read       = aws_iam_policy.read.arn
@@ -168,10 +174,11 @@ resource "aws_iam_role_policy_attachment" "plan" {
 
 resource "aws_iam_role_policy_attachment" "apply" {
   for_each = {
-    read       = aws_iam_policy.read.arn
-    guardrails = aws_iam_policy.guardrails.arn
-    apply_core = aws_iam_policy.apply_core.arn
-    apply_ec2  = aws_iam_policy.apply_ec2.arn
+    read            = aws_iam_policy.read.arn
+    guardrails      = aws_iam_policy.guardrails.arn
+    apply_core      = aws_iam_policy.apply_core.arn
+    apply_ec2       = aws_iam_policy.apply_ec2.arn
+    apply_scheduler = aws_iam_policy.apply_scheduler.arn
   }
 
   role       = aws_iam_role.apply.name

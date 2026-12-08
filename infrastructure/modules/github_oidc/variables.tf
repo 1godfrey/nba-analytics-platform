@@ -136,6 +136,21 @@ variable "runtime_role_name" {
   type        = string
 }
 
+variable "scheduler_role_name" {
+  description = "Role (created in the cicd root) the apply role may pass to EventBridge Scheduler."
+  type        = string
+}
+
+variable "ingestion_schedule_name" {
+  description = "The one EventBridge Scheduler schedule (default group) the apply role may manage."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9A-Za-z_.-]{1,64}$", var.ingestion_schedule_name))
+    error_message = "ingestion_schedule_name must be an exact schedule name (no wildcards)."
+  }
+}
+
 variable "runtime_boundary_policy_arn" {
   description = "Permissions boundary the runtime role must carry."
   type        = string

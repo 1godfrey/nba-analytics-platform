@@ -1,0 +1,13 @@
+[Unit]
+Description=NBA daily incremental ingestion (then auto-stop if the schedule started the host)
+Documentation=file:///opt/nba-platform/config/deploy.env
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/opt/nba-platform/data
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nba-ingestion-daily
+# The script caps the container at RUN_TIMEOUT (40m) itself; this is the outer bound.
+TimeoutStartSec=50min
