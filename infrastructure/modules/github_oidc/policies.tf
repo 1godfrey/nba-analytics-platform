@@ -13,7 +13,7 @@ locals {
   ami_param_arn    = "${local.arn}:ssm:${local.region}::parameter/aws/service/ami-amazon-linux-latest/*"
   ci_role_arns     = "${local.arn}:iam::${local.acct}:role/${var.name_prefix}-github-*"
   scheduler_role   = "${local.arn}:iam::${local.acct}:role/${var.scheduler_role_name}"
-  schedule_arn     = "${local.arn}:scheduler:${local.region}:${local.acct}:schedule/default/${var.ingestion_schedule_name}"
+  schedule_arn     = "${local.arn}:scheduler:${local.region}:${local.acct}:schedule/${var.schedule_group_name}/${var.ingestion_schedule_name}"
   region_condition = { test = "StringEquals", variable = "aws:RequestedRegion", values = [var.aws_region] }
 }
 

@@ -8,6 +8,16 @@ variable "schedule_name" {
   type        = string
 }
 
+variable "schedule_group_name" {
+  description = "Project schedule group (created in the cicd root); the scheduler role trusts only this group."
+  type        = string
+
+  validation {
+    condition     = var.schedule_group_name != "default"
+    error_message = "Use the project schedule group, not \"default\" (the scheduler role does not trust it)."
+  }
+}
+
 variable "enabled" {
   description = "ENABLED or DISABLED schedule."
   type        = bool

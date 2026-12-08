@@ -3,13 +3,13 @@ variable "role_name" {
   type        = string
 }
 
-variable "schedule_name" {
-  description = "The only schedule (in the default group) allowed to assume the role."
+variable "schedule_group_name" {
+  description = "Schedule group to create; only its schedules may assume the role."
   type        = string
 
   validation {
-    condition     = can(regex("^[0-9A-Za-z_.-]{1,64}$", var.schedule_name))
-    error_message = "schedule_name must be an exact schedule name (no wildcards)."
+    condition     = can(regex("^[0-9A-Za-z_.-]{1,64}$", var.schedule_group_name)) && var.schedule_group_name != "default"
+    error_message = "schedule_group_name must be an exact, project-specific group name (no wildcards, not \"default\")."
   }
 }
 

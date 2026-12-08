@@ -141,8 +141,18 @@ variable "scheduler_role_name" {
   type        = string
 }
 
+variable "schedule_group_name" {
+  description = "Schedule group (created in the cicd root) that holds the ingestion schedule."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9A-Za-z_.-]{1,64}$", var.schedule_group_name))
+    error_message = "schedule_group_name must be an exact group name (no wildcards)."
+  }
+}
+
 variable "ingestion_schedule_name" {
-  description = "The one EventBridge Scheduler schedule (default group) the apply role may manage."
+  description = "The one EventBridge Scheduler schedule (in schedule_group_name) the apply role may manage."
   type        = string
 
   validation {

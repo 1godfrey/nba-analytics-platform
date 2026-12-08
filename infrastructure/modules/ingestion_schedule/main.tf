@@ -1,11 +1,12 @@
 # EventBridge Scheduler: START the instance once a day for the ingestion run.
 # Only a start: a systemd timer on the host runs the job shortly after, then
 # powers the host off (-> "stopped") when the schedule started it.
-# The start-only role is created in the human-applied cicd root.
+# The schedule group and the start-only role (whose trust is pinned to that
+# group) are created in the human-applied cicd root.
 
 resource "aws_scheduler_schedule" "start" {
   name        = var.schedule_name
-  group_name  = "default"
+  group_name  = var.schedule_group_name
   description = "Start the ${var.name_prefix} instance for the daily ingestion run (stop is done by the host)"
   state       = var.enabled ? "ENABLED" : "DISABLED"
 
