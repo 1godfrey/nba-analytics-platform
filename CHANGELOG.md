@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.5.0...v0.5.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* Schedule daily ingestion documentation ([15fd804](https://github.com/1godfrey/nba-analytics-platform/commit/15fd804cc2d981149dab86762a59390169f82472))
+* Schedule daily ingestion documentation ([0d15e25](https://github.com/1godfrey/nba-analytics-platform/commit/0d15e25e5cd47559456e90e995cbb473cc95481f))
+
 ## [0.5.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.4.0...v0.5.0) (2026-12-08)
 
 
