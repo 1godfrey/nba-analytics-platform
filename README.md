@@ -102,7 +102,7 @@ application deploy workflows.
 | 1. S3 storage adapter, config and tests (local only, no AWS or BBS calls) | **done** (2026-12-08) |
 | 2. Migrate existing local data to S3 | **done** (2026-12-08) |
 | 3. Deploy the ingestion container on EC2 | **done** (2026-12-08, `v0.3.0`) |
-| 4. First cloud ingestion run (uses BBS requests) | not started, needs approval |
+| 4. First cloud ingestion run (uses BBS requests) | **done** (2026-12-08) |
 
 What Step 1 added:
 - `STORAGE_MODE=s3` with `S3_BUCKET_NAME` and `AWS_REGION` selects `S3Storage`.
@@ -183,6 +183,26 @@ docker run --rm --env-file /opt/nba-platform/config/ingestion.env \
 To deploy a new release, clone the new tag into `releases/<tag>`, verify the
 commit, build `nba-ingestion:<tag>`, then switch `current`. Never replace the
 database on the data volume.
+
+What Step 4 did (the first runs on EC2, 2026-12-08, `v0.3.0`):
+- `discover`: SUCCESS, 5 requests, 419 games (4 new since the laptop backfill;
+  66 Pre Season, 353 Regular Season).
+- `incremental` (window 2026-12-01 to 2026-12-07): **PARTIAL, exit 1, as
+  expected**. It selected 56 games and used 61 requests:
+  - 26 published games were rechecked and unchanged;
+  - 26 games are still AWAITING_DATA, including the 4 new ones;
+  - 4 games FAILED on points-mismatch validation. These are the same 4 that
+    failed in the Phase 1 backfill, a known source data issue, and they are
+    quarantined again.
+- Each run wrote a manifest to `manifests/published_versions/` and a database
+  backup to `metadata_backups/`.
+- `report --integrity` against S3 afterwards: 0 missing; 419 raw, 323
+  normalized, 40 discovery pages.
+- Coverage: Regular Season 323/353 (91.5%), unchanged. Requests used today:
+  66 of the 900 budget.
+- Full run output is on the host:
+  `/opt/nba-platform/logs/step4-{discover,incremental}-20261208T204033Z.out`.
+- Runs are manual (through SSM) until scheduling is added.
 
 ## Repository structure (ingestion)
 
