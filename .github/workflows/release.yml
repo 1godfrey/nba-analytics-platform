@@ -16,12 +16,12 @@ jobs:
     steps:
       - name: Release Please
         uses: googleapis/release-please-action@v4
+        # v4 reads release-type, package-name and bump options from the config file
+        # (manifest mode). The version lives in .release-please-manifest.json and pyproject.toml.
         with:
-          release-type: node
-          package-name: nba-analytics-platform
-          bump-minor-pre-major: true
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
-          config-file: .release-please-config.json
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
 
   automerge:
     runs-on: ubuntu-latest
