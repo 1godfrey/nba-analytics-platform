@@ -44,7 +44,7 @@ from ingestion.src.config import DEFAULT_PROJECT_ROOT, load_settings
 from ingestion.src.exceptions import ConfigurationError
 from ingestion.src.metadata import GameRecord, SQLiteMetadataStore
 from ingestion.src.models import GameStatus, SourceMatch, is_season_type_excluded
-from ingestion.src.storage import LocalStorage
+from ingestion.src.storage import LocalStorage, S3Storage, Storage, create_s3_client
 from ingestion.src.timeutils import to_utc_iso, utc_date, utc_now
 
 # --------------------------------------------------------------------------- configuration
@@ -62,6 +62,9 @@ class ReportConfig:
     excluded_season_types: tuple[str, ...] = ()
     daily_request_budget: int | None = None
     note: str | None = None
+    storage_mode: str = "local"
+    s3_bucket_name: str | None = None
+    aws_region: str | None = None
 
 
 def load_report_config(environ: Mapping[str, str] | None = None, env_file: Path | bool | None = True) -> ReportConfig:
@@ -86,6 +89,9 @@ def load_report_config(environ: Mapping[str, str] | None = None, env_file: Path 
         quarantine_dir=s.quarantine_dir,
         excluded_season_types=s.excluded_season_types,
         daily_request_budget=s.daily_request_budget,
+        storage_mode=s.storage_mode,
+        s3_bucket_name=s.s3_bucket_name,
+        aws_region=s.aws_region,
     )
 
 
@@ -424,7 +430,7 @@ def _side_points(players: Any) -> int | None:
     return total
 
 
-def points_details(views: Sequence[GameView], storage: LocalStorage) -> list[PointsDetail]:
+def points_details(views: Sequence[GameView], storage: Storage) -> list[PointsDetail]:
     details = []
     for v in views:
         if v.rec.status is not GameStatus.FAILED or categorize(v.rec) != "points_reconciliation":
@@ -522,14 +528,26 @@ class ReportContext:
     now: datetime
     season: int | None = None
     views: list[GameView] = field(default_factory=list)
-    storage: LocalStorage | None = None
+    storage: Storage | None = None
 
     def load(self) -> ReportContext:
         self.views = build_views(self.store.list_games(season=self.season), self.config.excluded_season_types)
-        self.storage = LocalStorage(
-            self.config.raw_dir, self.config.normalized_dir, self.config.quarantine_dir, self.config.project_root
-        )
+        if self.storage is None:
+            self.storage = report_storage(self.config)
         return self
+
+    def area_locations(self) -> tuple[str, str]:
+        """(raw, normalized) area locations for listing files in the active storage."""
+        if isinstance(self.storage, LocalStorage):
+            return self.storage.location_for(self.config.raw_dir), self.storage.location_for(self.config.normalized_dir)
+        return "data/raw", "data/normalized"
+
+
+def report_storage(config: ReportConfig) -> Storage:
+    """Read access to the configured storage (S3 reads use the default AWS credential chain)."""
+    if config.storage_mode == "s3" and config.s3_bucket_name:
+        return S3Storage(config.s3_bucket_name, create_s3_client(config.aws_region))
+    return LocalStorage(config.raw_dir, config.normalized_dir, config.quarantine_dir, config.project_root)
 
 
 def write_config_notes(ctx: ReportContext, out: TextIO) -> None:
@@ -753,6 +771,10 @@ def failures_report(ctx: ReportContext, out: TextIO) -> None:
         out.write(f"Excluded by season type (never retried while excluded): {len(excluded)}\n")
 
 
+def config_is_s3(config: ReportConfig) -> bool:
+    return config.storage_mode == "s3"
+
+
 def integrity_report(ctx: ReportContext, out: TextIO) -> int:
     """Missing referenced files and unreferenced files. Returns 1 if a referenced file is missing."""
     assert ctx.storage is not None
@@ -761,7 +783,7 @@ def integrity_report(ctx: ReportContext, out: TextIO) -> int:
     missing: list[tuple[str, str]] = []
     for role, locations in refs.items():
         for loc in sorted(locations):
-            exists = storage.path_for(loc).is_dir() if role == "quarantine" else storage.exists(loc)
+            exists = storage.exists_prefix(loc) if role == "quarantine" else storage.exists(loc)
             if not exists:
                 missing.append((role, loc))
     _header(out, "Files referenced by metadata")
@@ -771,15 +793,16 @@ def integrity_report(ctx: ReportContext, out: TextIO) -> int:
     for role, loc in missing:
         out.write(f"  [{role}] {loc}\n")
 
-    def scan(base: Path, pattern: str) -> list[str]:
-        return sorted(storage.location_for(p) for p in base.rglob(pattern) if p.is_file()) if base.exists() else []
-
-    raw = scan(ctx.config.raw_dir / "box_scores", "*.json")
-    normalized = scan(ctx.config.normalized_dir, "*.jsonl")
-    pages = scan(ctx.config.raw_dir / "matches", "*.json")
-    temp = [storage.location_for(p) for p in storage.find_orphaned_temp_files()]
+    raw_area, normalized_area = ctx.area_locations()
+    raw = storage.list_locations(f"{raw_area}/box_scores", ".json")
+    normalized = storage.list_locations(normalized_area, ".jsonl")
+    pages = storage.list_locations(f"{raw_area}/matches", ".json")
+    temp = [
+        storage.location_for(p) if isinstance(storage, LocalStorage) else str(p)
+        for p in storage.find_orphaned_temp_files()
+    ]
     raw_refs = refs["current_raw"] | refs["version_raw"] | refs["attempt_raw"]
-    _header(out, "Files on disk")
+    _header(out, "Files in storage" if config_is_s3(ctx.config) else "Files on disk")
     out.write(f"Raw box-score payloads: {len(raw)}\n")
     out.write(f"Normalized versions: {len(normalized)}\n")
     out.write(f"Discovery pages (audit trail; not referenced per file by design): {len(pages)}\n")

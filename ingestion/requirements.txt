@@ -5,8 +5,8 @@
 # Runtime (shared with the Docker image)
 -r requirements-runtime.txt
 
-# Future S3 storage backend (Phase 2+). Not imported by Phase 1 code; no AWS calls are made.
-boto3==1.44.19
+# In-process AWS emulation for the S3/Secrets Manager tests (no network, no real credentials).
+moto[s3,secretsmanager]==5.2.7
 
 # Testing and code quality
 pytest==9.2.0

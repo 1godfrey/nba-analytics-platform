@@ -206,10 +206,13 @@ def test_location_outside_project_root(tmp_path: Path) -> None:
 
 
 def test_no_aws_or_network_calls_in_local_storage(local_storage: LocalStorage) -> None:
+    # AWS SDK imports are lazy (inside S3/Secrets Manager code paths only): local mode never loads them.
     src_dir = Path(storage_module.__file__).parent
     for module_file in src_dir.glob("*.py"):
-        text = module_file.read_text(encoding="utf-8")
-        assert "import boto3" not in text and "import botocore" not in text, module_file.name
+        for line in module_file.read_text(encoding="utf-8").splitlines():
+            assert not line.startswith(("import boto3", "import botocore", "from boto3", "from botocore")), (
+                module_file.name
+            )
     payload = load_fixture("box_score_valid.json")
     with mock.patch("socket.socket.connect", side_effect=AssertionError("network access attempted")):
         local_storage.write_box_score_raw(2026, GAME_DATE, GAME_1, box_score_content_hash(payload), payload)

@@ -95,6 +95,57 @@ Terraform for the AWS footprint lives in [infrastructure/](infrastructure/README
 Not in Phase 2: the S3Storage adapter, data migration, Airflow, Snowflake, dbt and
 application deploy workflows.
 
+## Phase 3: ingestion on S3 (in progress)
+
+| Step | Status |
+|---|---|
+| 1. S3 storage adapter, config and tests (local only, no AWS or BBS calls) | **done** (2026-12-08) |
+| 2. Migrate existing local data to S3 | **done** (2026-12-08) |
+| 3. Deploy the ingestion container on EC2 | not started, needs approval |
+| 4. First cloud ingestion run (uses BBS requests) | not started, needs approval |
+
+What Step 1 added:
+- `STORAGE_MODE=s3` with `S3_BUCKET_NAME` and `AWS_REGION` selects `S3Storage`.
+  It uses the same layout and the same location strings as local storage
+  (`data/raw/...`); the S3 key is the location without `data/`, so metadata
+  written locally stays valid after migration.
+- Every S3 write is a single `PutObject` with `If-None-Match: *` and a SHA-256
+  checksum. An existing content-addressed object is re-read and its hash
+  re-verified, never overwritten. `exists()` is `HeadObject`: 404 means missing,
+  while 403 or any other error raises instead of being treated as missing. The
+  adapter never deletes and never copies.
+- `BBS_SECRET_ID` loads the API key from Secrets Manager at startup when
+  `BBS_API_KEY` is not set. Errors report only the AWS error code, never the
+  value. The report CLI never reads the secret.
+- After each non-dry run: a **published-versions manifest**
+  (`manifests/published_versions/season=S/manifest_<UTC>_<run8>.jsonl`; locally
+  under `data/manifests/`) and, in S3 mode, a consistent **SQLite backup**
+  (`metadata_backups/ingestion_db/backup_date=D/...`). A manifest failure turns
+  a successful run into PARTIAL (exit 1); a backup failure is reported as a note.
+- `report --integrity` and the other reports work against S3
+  (`STORAGE_MODE=s3`).
+- Tests: the same storage contract runs against both backends, with S3 emulated
+  in-process by moto, plus an end-to-end backfill into S3 and an integrity
+  report against it.
+
+What Step 2 did:
+- `python -m ingestion.src.migrate --bucket <bucket> --expected-account-id <id>
+  [--profile <p>] [--execute] [--report-file <path>]` runs a dry run by
+  default. It refuses (exit 2) if the AWS account doesn't match, a run holds the
+  lock, a referenced file is missing, or temp files are left over. With
+  `--execute` it uploads each file write-once (`If-None-Match: *`, SHA-256
+  checksum), then re-verifies every object's SHA-256 and the per-prefix counts.
+  Only if every check passes does it upload a SQLite backup and a manifest per
+  season. An object that already exists with different bytes is reported as a
+  conflict and never overwritten. It never modifies anything local.
+- Result: 776 files (20.2 MB) were uploaded and verified, with 0 conflicts:
+  raw 445 (415 box scores and 30 discovery pages), normalized 323,
+  quarantine 8. The manifest lists 323 published games, and the database backup
+  is in `metadata_backups/`. `report --integrity` with `STORAGE_MODE=s3` shows
+  0 missing files, identical to the local report.
+- From now on EC2 is the only writer. Don't run ingestion from the laptop
+  against either backend.
+
 ## Repository structure (ingestion)
 
 ```text
@@ -144,7 +195,8 @@ or in error messages.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `BBS_API_KEY` | — (required) | Bearer token |
+| `BBS_API_KEY` | — (required unless `BBS_SECRET_ID`) | Bearer token |
+| `BBS_SECRET_ID` | | Secrets Manager secret holding `{"BBS_API_KEY": "..."}`; read at startup when `BBS_API_KEY` is unset |
 | `NBA_SEASON` | — (required) | `2026` means the 2026–27 season |
 | `BBS_BASE_URL` | `https://api.bigballsdata.com` | |
 | `BBS_REQUESTS_PER_MINUTE` | 60 | 1–100 (server limit is 100) |
@@ -160,11 +212,13 @@ or in error messages.
 | `RUN_LOCK_STALE_MINUTES` | 120 | stale-lock takeover |
 | `APP_TIMEZONE` | `America/Chicago` | |
 | `LOG_LEVEL` | INFO | |
-| `STORAGE_MODE` | local | only `local` in Phase 1 |
+| `STORAGE_MODE` | local | `local` or `s3` |
 | `LOCAL_DATA_DIR`, `NORMALIZED_DATA_DIR`, `QUARANTINE_DIR`, `METADATA_DB_PATH`, `LOG_DIR` | `data/raw`, `data/normalized`, `data/quarantine`, `data/metadata/ingestion.db`, `logs` | relative paths resolve from the repo root |
-| `AWS_REGION`, `S3_BUCKET_NAME` | | not used in Phase 1 |
+| `AWS_REGION`, `S3_BUCKET_NAME` | | required when `STORAGE_MODE=s3` |
+| `WRITE_MANIFEST` | true | published-versions manifest after each run |
+| `METADATA_BACKUP_ENABLED` | true for s3, false for local | SQLite backup to `metadata_backups/` after each run |
 
-See `.env.example`. Local runs need no AWS credentials.
+See `.env.example`. Local runs need no AWS credentials; S3 mode and `BBS_SECRET_ID` use the default AWS credential chain (the instance profile on EC2).
 
 ## BBS API endpoints (schema verified with live requests on 2026-12-06)
 
@@ -585,12 +639,12 @@ the game's `latest_content_hash`, `raw_file_path`, `normalized_file_path`,
 
 ### S3 migration approach
 
-1. Implement `S3Storage` with the same protocol and keys, with the prefixes
+1. *(Done in Phase 3 Step 1.)* Implement `S3Storage` with the same protocol and keys, with the prefixes
    `raw/…`, `normalized/…`, `quarantine/…` replacing `data/raw/…` etc. Write
    with `If-None-Match: *` (or a head-then-put) so content-addressed objects are
    never overwritten; `exists()` becomes `HeadObject`.
 2. Select it with `STORAGE_MODE=s3`, `S3_BUCKET_NAME`, `AWS_REGION`.
-3. Migrate history by copying `data/raw`, `data/normalized` and
+3. *(Done in Phase 3 Step 2 with `ingestion.src.migrate`, not `aws s3 sync`.)* Migrate history by copying `data/raw`, `data/normalized` and
    `data/quarantine` to the same-named prefixes, keeping their keys
    (`aws s3 sync data/raw s3://<bucket>/raw`, and so on). Keep the stored
    `data/…` locations in metadata and strip the `data/` prefix inside
@@ -602,7 +656,7 @@ the game's `latest_content_hash`, `raw_file_path`, `normalized_file_path`,
    Snowflake `MetadataStore` exists. Windows coupling is limited to the dev
    environment; paths in metadata are already POSIX.
 
-### Snowflake publication contract (proposed)
+### Snowflake publication contract (manifest implemented in Phase 3)
 
 Downstream loads must use the **published version manifest**, never "all files
 in the prefix". One row per game, the currently published version:
@@ -610,18 +664,20 @@ in the prefix". One row per game, the currently published version:
 | Field | Source |
 |---|---|
 | `game_id`, `season`, `season_type`, `game_date` | `games` |
-| `content_hash` | `games.latest_content_hash` (normalized version hash) |
-| `normalized_key`, `raw_key` | `games.normalized_file_path`, `games.raw_file_path` |
+| `content_hash` | `games.latest_content_hash` (raw payload content hash) |
+| `normalized_hash` | `games.normalized_hash` (normalized version hash) |
+| `normalized_key`, `raw_key` | S3 keys: `games.normalized_file_path` / `games.raw_file_path` without `data/` |
 | `published_at` | `games.published_at` |
 | `publication_revision` | rank of the version in `game_versions` ordered by `published_at` |
 | `player_count` | rows in the normalized file |
 | `schema_version` | `"1"` |
 | `manifest_generated_at`, `ingestion_run_id` | manifest writer |
 
-Written as `manifests/published_versions/season=2026/manifest_<timestamp>.jsonl`
-after each run (today's equivalent: `report --latest-versions`). Snowflake loads
-all normalized files with `COPY INTO` and joins to the latest manifest on
-`(game_id, content_hash)`. dbt then filters `season_type = 'Regular Season'`,
+Written as `manifests/published_versions/season=2026/manifest_<UTC>_<run8>.jsonl`
+after each non-dry run. Snowflake loads all normalized files with `COPY INTO`
+(keeping `METADATA$FILENAME`) and joins to the latest manifest on
+`normalized_key` = the loaded file's key. The normalized records themselves
+carry no hash. dbt then filters `season_type = 'Regular Season'`,
 deduplicates suspected duplicate games, applies participation rules for per-game
 averages and checks against `/v1/nba/leaders`. Corrections create a new manifest
 row; old versions remain loadable for audit.

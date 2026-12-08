@@ -6,7 +6,7 @@
 #   raw/box_scores/season=S/game_date=D/game_id=G/payload_<sha256>.json
 #   normalized/player_game_stats/season=S/game_date=D/game_id=G/version_<sha256>.jsonl
 #   quarantine/season=S/game_date=D/game_id=G/run_id=R/{response,validation_errors}.json
-#   manifests/published_games/...       (Phase 3)
+#   manifests/published_versions/...       (Phase 3)
 #   metadata_backups/...                (Phase 3)
 #   smoke_tests/...                     (synthetic infrastructure tests only)
 # Prefixes are logical; no folder-marker objects are created.
