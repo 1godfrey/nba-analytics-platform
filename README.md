@@ -202,7 +202,45 @@ What Step 4 did (the first runs on EC2, 2026-12-08, `v0.3.0`):
   66 of the 900 budget.
 - Full run output is on the host:
   `/opt/nba-platform/logs/step4-{discover,incremental}-20261208T204033Z.out`.
-- Runs are manual (through SSM) until scheduling is added.
+
+### Scheduled daily ingestion (since 2026-12-08)
+
+- **09:00 America/Chicago:** EventBridge Scheduler
+  (`nba-analytics-platform-dev/nba-analytics-platform-dev-ingestion-start`)
+  starts the instance. Its role, `…-dev-scheduler`, may only start instances
+  tagged with this project and `dev`. The role and the schedule group are in
+  `infrastructure/cicd`; the schedule is in `environments/dev`.
+- **09:15 Chicago:** the systemd timer `nba-ingestion-daily.timer`
+  (from `deploy/ec2/`) runs `incremental --season 2026` with the image in
+  `/opt/nba-platform/config/deploy.env`, capped at 40 minutes.
+  - Output goes to CloudWatch `/nba-analytics-platform/dev/ingestion`, stream
+    `daily-<UTC stamp>`, and to `/opt/nba-platform/logs/daily-<stamp>.out`.
+  - The Python app's own logs still go to `/opt/nba-platform/logs`.
+- **Auto-stop:** the host powers off (EC2 "stopped") one minute after the run,
+  whether it succeeded or failed, but **only** if all of these hold:
+  - it booted after 09:00 today;
+  - it has been up less than 30 minutes;
+  - `/opt/nba-platform/config/hold-auto-stop` doesn't exist.
+
+  If you are already working on the instance at 09:15, the run still happens
+  and the instance stays up.
+- **Operations:**
+
+  | To… | Do this |
+  |---|---|
+  | Keep the instance up after the run | `sudo touch /opt/nba-platform/config/hold-auto-stop` (remove it afterwards) |
+  | Pause the daily start | set `ingestion_schedule_enabled = false` (PR) |
+  | Change the time | change `ingestion_schedule_expression` **and** `SCHEDULED_START` in `deploy.env` **and** the timer's `OnCalendar` |
+  | Deploy a new release | build `nba-ingestion:<tag>` on the host and change `IMAGE` in `deploy.env` |
+  | Run now | `sudo systemctl start nba-ingestion-daily.service` (doesn't stop a host that was already up) |
+- **Order of applies:** changes to the scheduler role or the CI permissions go
+  in `infrastructure/cicd`, which is applied by hand. Apply it **before** merging
+  the PR that depends on it.
+- **Verified 2026-12-08:**
+  - IAM simulator: start allowed; stop and terminate denied.
+  - An on-demand run through systemd finished PARTIAL (exit 1), as expected.
+    The full log reached CloudWatch and contained no secrets. The hold file
+    prevented a power-off.
 
 ## Repository structure (ingestion)
 
