@@ -6,6 +6,7 @@ mock_provider "aws" {
 variables {
   name_prefix         = "nba-analytics-platform-dev"
   schedule_name       = "nba-analytics-platform-dev-ingestion-start"
+  schedule_group_name = "nba-analytics-platform-dev"
   schedule_expression = "cron(0 9 * * ? *)"
   schedule_timezone   = "America/Chicago"
   scheduler_role_arn  = "arn:aws:iam::111111111111:role/nba-analytics-platform-dev-scheduler"
@@ -26,7 +27,7 @@ run "starts_only_the_instance" {
   }
 
   assert {
-    condition     = aws_scheduler_schedule.start.state == "ENABLED" && aws_scheduler_schedule.start.schedule_expression_timezone == "America/Chicago"
+    condition     = aws_scheduler_schedule.start.state == "ENABLED" && aws_scheduler_schedule.start.schedule_expression_timezone == "America/Chicago" && aws_scheduler_schedule.start.group_name == "nba-analytics-platform-dev"
     error_message = "Enabled by default, in the configured time zone."
   }
 }

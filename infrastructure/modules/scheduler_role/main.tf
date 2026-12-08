@@ -1,17 +1,30 @@
-# Role assumed by EventBridge Scheduler to START the project's dev instance for
-# the daily ingestion run. It cannot stop, terminate or modify anything: the
-# instance powers itself off after the run (OS shutdown -> "stopped").
+# Schedule group + role assumed by EventBridge Scheduler to START the project's
+# dev instance for the daily ingestion run. The role cannot stop, terminate or
+# modify anything: the instance powers itself off after the run (OS shutdown ->
+# "stopped").
 #
 # Created in the human-applied cicd root because the CI apply role cannot create
-# IAM roles. CI may only pass this role to scheduler.amazonaws.com.
+# IAM roles. CI may only create the one named schedule inside this group and pass
+# this role to scheduler.amazonaws.com.
+#
+# Scheduler presents the schedule GROUP ARN as aws:SourceArn (not the schedule
+# ARN), so the trust is pinned to this project's own group, not "default".
 
 locals {
-  schedule_arn = "arn:${var.partition}:scheduler:${var.aws_region}:${var.account_id}:schedule/default/${var.schedule_name}"
+  schedule_group_arn = "arn:${var.partition}:scheduler:${var.aws_region}:${var.account_id}:schedule-group/${var.schedule_group_name}"
+}
+
+resource "aws_scheduler_schedule_group" "this" {
+  name = var.schedule_group_name
+
+  tags = {
+    Name = var.schedule_group_name
+  }
 }
 
 data "aws_iam_policy_document" "trust" {
   statement {
-    sid     = "EventBridgeSchedulerThisScheduleOnly"
+    sid     = "EventBridgeSchedulerProjectGroupOnly"
     effect  = "Allow"
     actions = ["sts:AssumeRole"]
 
@@ -20,7 +33,7 @@ data "aws_iam_policy_document" "trust" {
       identifiers = ["scheduler.amazonaws.com"]
     }
 
-    # Confused-deputy protection: only this account's named schedule.
+    # Confused-deputy protection: only schedules in this account's project group.
     condition {
       test     = "StringEquals"
       variable = "aws:SourceAccount"
@@ -30,7 +43,7 @@ data "aws_iam_policy_document" "trust" {
     condition {
       test     = "ArnEquals"
       variable = "aws:SourceArn"
-      values   = [local.schedule_arn]
+      values   = [local.schedule_group_arn]
     }
   }
 }

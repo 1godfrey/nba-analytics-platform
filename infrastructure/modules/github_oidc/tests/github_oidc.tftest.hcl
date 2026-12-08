@@ -25,6 +25,7 @@ variables {
   runtime_boundary_policy_arn = "arn:aws:iam::111111111111:policy/nba-analytics-platform-dev-ec2-runtime-boundary"
   scheduler_role_name         = "nba-analytics-platform-dev-scheduler"
   ingestion_schedule_name     = "nba-analytics-platform-dev-ingestion-start"
+  schedule_group_name         = "nba-analytics-platform-dev"
 }
 
 run "trusts_are_exact_and_separate" {
@@ -144,7 +145,7 @@ run "scheduler_policy_is_one_schedule_and_pass_to_scheduler_only" {
   assert {
     condition = alltrue(flatten([
       for s in data.aws_iam_policy_document.apply_scheduler.statement :
-      [for r in s.resources : r == "arn:aws:scheduler:us-east-2:111111111111:schedule/default/nba-analytics-platform-dev-ingestion-start"]
+      [for r in s.resources : r == "arn:aws:scheduler:us-east-2:111111111111:schedule/nba-analytics-platform-dev/nba-analytics-platform-dev-ingestion-start"]
       if anytrue([for a in s.actions : startswith(a, "scheduler:")])
     ]))
     error_message = "Schedule writes must target the one named schedule."

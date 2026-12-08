@@ -69,6 +69,11 @@ output "scheduler_role_name" {
   value       = "${local.prefix}-scheduler"
 }
 
+output "schedule_group_name" {
+  description = "EventBridge Scheduler schedule group for this environment (created in the cicd root)."
+  value       = local.prefix
+}
+
 output "ingestion_schedule_name" {
   description = "EventBridge Scheduler schedule that starts the instance for the daily ingestion run."
   value       = "${local.prefix}-ingestion-start"

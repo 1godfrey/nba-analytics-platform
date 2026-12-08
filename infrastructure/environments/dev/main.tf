@@ -69,13 +69,14 @@ module "ec2" {
   depends_on = [module.iam]
 }
 
-# Daily start for the ingestion run. The start-only role is created in the
-# human-applied cicd root; its trust pins this exact schedule name.
+# Daily start for the ingestion run. The schedule group and start-only role are
+# created in the human-applied cicd root; the role trusts only that group.
 module "ingestion_schedule" {
   source = "../../modules/ingestion_schedule"
 
   name_prefix         = local.name_prefix
   schedule_name       = module.naming.ingestion_schedule_name
+  schedule_group_name = module.naming.schedule_group_name
   enabled             = var.ingestion_schedule_enabled
   schedule_expression = var.ingestion_schedule_expression
   schedule_timezone   = var.ingestion_schedule_timezone

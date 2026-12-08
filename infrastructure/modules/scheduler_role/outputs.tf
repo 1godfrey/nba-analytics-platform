@@ -3,6 +3,11 @@ output "role_arn" {
   value       = aws_iam_role.this.arn
 }
 
+output "schedule_group_name" {
+  description = "Schedule group whose schedules may use the role."
+  value       = aws_scheduler_schedule_group.this.name
+}
+
 output "policy_documents" {
   description = "Rendered trust and permission policies (for review)."
   value = {
