@@ -10,9 +10,19 @@ Snowflake ─► S3 (private) ─► CloudFront /v1/leaderboards.json ─► thi
 ```
 
 Built with Vite, React, TypeScript and `d3-scale`. Each board is a ranked bar
-chart (one color, value at the bar tip), with a tooltip on hover and keyboard
-focus and a **Table** view that also shows games played. Light and dark follow
-the system setting.
+chart (value at the bar tip), with a tooltip on hover and keyboard focus and a
+**Table** view that also shows games played. Light ("maple court") and dark
+("arena night") follow the system setting.
+
+**Look and motion** (all in `src/styles.css`):
+- Each statistic has its own accent color on every tab (validated categorical
+  palette; points is always blue, rebounds always orange, ...). Accents color
+  marks only (bars, badges, stripes, glows); text stays in the text colors.
+- Cards rise in one after another, bars grow from the baseline while their
+  numbers count up (`useCountUp`), a highlight sweeps each bar once, the
+  leader's rank chip pops, the tab pill springs to the selected period, and a
+  basketball bounces while loading.
+- `prefers-reduced-motion: reduce` turns all of it off (final values at once).
 
 ## Run locally
 
@@ -27,7 +37,7 @@ npm run dev     # http://localhost:5173
 | Command | What it does |
 |---|---|
 | `npm run dev` | Dev server with hot reload, reading the live CloudFront JSON. |
-| `npm test` | Unit and component tests (Vitest, jsdom). |
+| `npm test` | Unit and component tests (Vitest, jsdom). Runs through `scripts/vitest.mjs`, which fixes a Windows drive-letter case problem (a terminal starting in `c:\` made every suite fail). Prefer it over `npx vitest`. |
 | `npm run lint` / `npm run typecheck` | ESLint / TypeScript. |
 | `npm run build` | Production build to `dist/`. `npm run preview` serves it. |
 
@@ -76,8 +86,9 @@ runs checks (`.github/workflows/frontend.yml`) and holds no Vercel token.
 
 - The JSON is cached by CloudFront for 5 minutes, so the page shows the new
   day's data a few minutes after the 09:46 export.
-- The chart color is the dataviz reference blue (`#257de0` light, `#338ced`
-  dark). Both pass the palette validator on their surfaces. Text never uses
-  the bar color.
+- Stat accents are the dataviz reference categorical slots 1-7 (light and
+  dark steps). Both sets pass the palette validator; in light mode four slots
+  are under 3:1 against white, which is allowed because every bar has a
+  visible value label and the table view.
 - The selected period is kept in the URL (`#period=season_per_game`), so a
   link opens the same tab.

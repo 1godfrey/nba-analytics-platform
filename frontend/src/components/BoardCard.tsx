@@ -1,16 +1,25 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type PointerEvent } from "react";
 import { scaleLinear } from "d3-scale";
 import type { Board, Leader } from "../types";
-import { describeLeader, formatValue, isPerGame, rankLabel, statLabel, teamLabel } from "../format";
+import { describeLeader, formatValue, isPerGame, rankLabel, statLabel, statSlot, teamLabel } from "../format";
+import { useCountUp } from "../hooks/useCountUp";
 
 // Bars take at most this share of the track; the rest is room for the value
 // label at the bar tip, so a label never overflows the card.
 const MAX_BAR_PCT = 78;
 
+// Entrance choreography (ms). CSS uses the same numbers through --i / --r.
+const CARD_STAGGER = 70;
+const ROW_START = 250;
+const ROW_STAGGER = 80;
+const BAR_GROW = 700;
+
 interface Props {
   stat: string;
   period: string;
   board: Board | undefined;
+  /** Position in the grid, for the staggered entrance. */
+  index?: number;
 }
 
 interface Tip {
@@ -19,12 +28,14 @@ interface Tip {
   y: number;
 }
 
+type Vars = CSSProperties & Record<`--${string}`, string | number>;
+
 /**
- * One leaderboard: a ranked horizontal bar chart (one series, one color),
- * value at each bar tip, a tooltip on hover and keyboard focus, and a table
- * view with every value (including games played).
+ * One leaderboard: a ranked horizontal bar chart (one series in the stat's own
+ * accent color), value at each bar tip, a tooltip on hover and keyboard focus,
+ * and a table view with every value (including games played).
  */
-export function BoardCard({ stat, period, board }: Props) {
+export function BoardCard({ stat, period, board, index = 0 }: Props) {
   const titleId = useId();
   const tipId = useId();
   const cardRef = useRef<HTMLElement>(null);
@@ -32,6 +43,7 @@ export function BoardCard({ stat, period, board }: Props) {
   const [tip, setTip] = useState<Tip | null>(null);
   const { name, abbr } = statLabel(stat);
   const leaders = useMemo(() => board?.leaders ?? [], [board]);
+  const perGame = isPerGame(period);
 
   const x = useMemo(() => {
     const max = Math.max(0, ...leaders.map((l) => l.value));
@@ -46,17 +58,19 @@ export function BoardCard({ stat, period, board }: Props) {
     setTip({ leader, x: clientX - box.left, y: clientY - box.top });
   }
 
-  function showTipForRow(leader: Leader, row: HTMLElement) {
-    const r = row.getBoundingClientRect();
-    showTip(leader, r.left + r.width / 2, r.top);
-  }
+  const cardStyle: Vars = { "--i": index };
 
   return (
-    <section className="card" aria-labelledby={titleId} ref={cardRef}>
+    <section className="card" data-slot={statSlot(stat)} aria-labelledby={titleId} ref={cardRef} style={cardStyle}>
       <header className="card-head">
         <h3 id={titleId}>
-          {name}
-          {isPerGame(period) ? " per game" : ""} <abbr title={name}>{abbr}</abbr>
+          <span className="stat-badge" aria-hidden="true">
+            {abbr}
+          </span>
+          <span className="stat-name">
+            {name}
+            {perGame ? " per game" : ""}
+          </span>
         </h3>
         {leaders.length > 0 && (
           <button
@@ -74,32 +88,29 @@ export function BoardCard({ stat, period, board }: Props) {
         <p className="empty">No leaders for this period yet.</p>
       ) : view === "chart" ? (
         <ol className="bars" onPointerLeave={() => setTip(null)}>
-          {leaders.map((l) => (
-            <li
+          {leaders.map((l, r) => (
+            <BarRow
               key={l.player_id}
-              className={tip?.leader.player_id === l.player_id ? "row active" : "row"}
-              tabIndex={0}
-              aria-describedby={tip?.leader.player_id === l.player_id ? tipId : undefined}
+              leader={l}
+              row={r}
+              card={index}
+              period={period}
+              width={x(l.value)}
+              active={tip?.leader.player_id === l.player_id}
+              tipId={tipId}
               onPointerMove={(e) => showTip(l, e.clientX, e.clientY)}
-              onFocus={(e) => showTipForRow(l, e.currentTarget)}
+              onFocus={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                showTip(l, rect.left + rect.width / 2, rect.top);
+              }}
               onBlur={() => setTip(null)}
-            >
-              <div className="row-label">
-                <span className="rank">{rankLabel(l)}</span>
-                <span className="player">{l.player_name}</span>
-                <span className="team">{teamLabel(l)}</span>
-              </div>
-              <div className="track">
-                <div className="bar" style={{ width: `${x(l.value)}%` }} />
-                <span className="value">{formatValue(l.value, period)}</span>
-              </div>
-            </li>
+            />
           ))}
         </ol>
       ) : (
         <table className="board-table">
           <caption className="visually-hidden">
-            {name} leaders{isPerGame(period) ? " per game" : ""}
+            {name} leaders{perGame ? " per game" : ""}
           </caption>
           <thead>
             <tr>
@@ -132,9 +143,11 @@ export function BoardCard({ stat, period, board }: Props) {
         <div id={tipId} role="tooltip" className="tooltip" style={{ left: tip.x, top: tip.y }}>
           <strong className="tip-value" aria-hidden="true">
             {formatValue(tip.leader.value, period)} {abbr}
-            {isPerGame(period) ? " per game" : ""}
+            {perGame ? " per game" : ""}
           </strong>
-          <span className="tip-name" aria-hidden="true">{tip.leader.player_name}</span>
+          <span className="tip-name" aria-hidden="true">
+            {tip.leader.player_name}
+          </span>
           <span className="tip-meta" aria-hidden="true">
             {[tip.leader.team_name ?? tip.leader.team, `${tip.leader.games_played} GP`, tip.leader.tied ? "tied" : null]
               .filter(Boolean)
@@ -144,5 +157,48 @@ export function BoardCard({ stat, period, board }: Props) {
         </div>
       )}
     </section>
+  );
+}
+
+interface RowProps {
+  leader: Leader;
+  row: number;
+  card: number;
+  period: string;
+  width: number;
+  active: boolean;
+  tipId: string;
+  onPointerMove: (e: PointerEvent<HTMLLIElement>) => void;
+  onFocus: (e: FocusEvent<HTMLLIElement>) => void;
+  onBlur: () => void;
+}
+
+function BarRow({ leader, row, card, period, width, active, tipId, onPointerMove, onFocus, onBlur }: RowProps) {
+  // The number counts up while its bar grows (final value straight away when
+  // motion is reduced).
+  const shown = useCountUp(leader.value, card * CARD_STAGGER + ROW_START + row * ROW_STAGGER, BAR_GROW);
+  const classes = ["row", active ? "active" : "", leader.rank === 1 ? "leader" : ""].filter(Boolean).join(" ");
+  const style: Vars = { "--r": row };
+
+  return (
+    <li
+      className={classes}
+      style={style}
+      tabIndex={0}
+      aria-describedby={active ? tipId : undefined}
+      onPointerMove={onPointerMove}
+      onFocus={onFocus}
+      onBlur={onBlur}
+    >
+      <div className="row-label">
+        <span className="rank">{rankLabel(leader)}</span>
+        <span className="player">{leader.player_name}</span>
+        <span className="team">{teamLabel(leader)}</span>
+      </div>
+      <div className="track">
+        <div className="bar" style={{ width: `${width}%` }} />
+        <span className="value">{formatValue(shown, period)}</span>
+      </div>
+    </li>
   );
 }

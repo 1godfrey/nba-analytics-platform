@@ -9,6 +9,7 @@ import {
   periodLabel,
   rankLabel,
   statLabel,
+  statSlot,
 } from "./format";
 
 describe("format", () => {
@@ -52,5 +53,11 @@ describe("format", () => {
       "season_per_game",
     );
     expect(s).toBe("Tied for rank 2. A Player, Boston Celtics. 27.0 points per game. 20 games");
+  });
+
+  it("gives every stat its own fixed accent slot", () => {
+    expect(statSlot("points")).toBe(1);
+    expect(statSlot("three_pointers_made")).toBe(7);
+    expect(statSlot("dunks")).toBe(8);
   });
 });

@@ -34,6 +34,13 @@ export function App() {
     return () => ctrl.abort();
   }, [attempt]);
 
+  // Follow #period=... when it changes without a reload (back/forward, edited links).
+  useEffect(() => {
+    const onHash = () => setPeriod(periodFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
   const retry = useCallback(() => {
     setState((s) => ({ status: "loading", doc: s.doc }));
     setAttempt((a) => a + 1);
@@ -55,10 +62,16 @@ export function App() {
   return (
     <div className="page">
       <header className="masthead">
-        <h1>NBA Leaderboards</h1>
+        <p className="eyebrow">{doc ? `${doc.season} ${doc.season_type}` : "NBA stat leaders"}</p>
+        <h1>
+          <span className="title-solid">NBA</span> <span className="title-outline">Leaderboards</span>
+        </h1>
         {doc && (
           <p className="meta">
-            {doc.season} {doc.season_type} · Games through {formatDate(doc.data_through)} ·{" "}
+            <span className="chip">
+              <span className="pulse" aria-hidden="true" />
+              Games through {formatDate(doc.data_through)}
+            </span>
             <span className="updated">Updated {formatTimestamp(doc.generated_at)}</span>
           </p>
         )}
@@ -77,16 +90,18 @@ export function App() {
       )}
 
       {!doc && state.status === "loading" && (
-        <p className="loading" role="status">
-          Loading leaderboards…
-        </p>
+        <div className="loading" role="status">
+          <span className="ball" aria-hidden="true" />
+          <span className="ball-shadow" aria-hidden="true" />
+          <span>Loading leaderboards…</span>
+        </div>
       )}
 
       {doc && selected && (
         <main className={state.status === "loading" ? "refreshing" : undefined}>
           <PeriodTabs periods={periods} selected={selected} onSelect={selectPeriod} panelId={PANEL_ID} />
           <div id={PANEL_ID} role="tabpanel" aria-labelledby={tabId(selected)} className="panel">
-            <p className="panel-meta">
+            <p className="panel-meta" key={selected}>
               <span className="panel-title">{periodLabel(selected)}</span>
               {range && <span> · {range}</span>}
               {isPerGame(selected) && (
@@ -98,8 +113,14 @@ export function App() {
               )}
             </p>
             <div className="grid">
-              {stats.map((s) => (
-                <BoardCard key={`${selected}-${s}`} stat={s} period={selected} board={boards.find((b) => b.stat === s)} />
+              {stats.map((s, i) => (
+                <BoardCard
+                  key={`${selected}-${s}`}
+                  index={i}
+                  stat={s}
+                  period={selected}
+                  board={boards.find((b) => b.stat === s)}
+                />
               ))}
             </div>
           </div>
