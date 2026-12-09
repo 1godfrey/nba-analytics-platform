@@ -6,7 +6,52 @@ The leaderboards show the top five players for points, rebounds, assists, steals
 blocks, turnovers and three-pointers made. Each statistic has four periods: the
 latest game day, the last 7 days, season totals and season per-game averages.
 
-## Architecture
+**Live site:** https://nba-analytics-platform-j1hw.vercel.app
+
+## Current architecture (live since 2026-12-09)
+
+```text
+BBS API ──► Python ingestion (Docker on EC2) ──► S3 (raw, normalized, manifests)
+                                                      │  external stage, COPY INTO
+                                                      ▼
+            Snowflake RAW tables ──► dbt views (STAGING, MARTS) ──► MARTS.LEADERBOARDS_EXPORT
+                                                                          │  Snowflake task unload
+                                                                          ▼
+     React + D3 (Vercel) ◄── CloudFront ◄── public S3 bucket: v1/leaderboards.json, v1/archive/
+Infrastructure: Terraform · CI/CD: GitHub Actions + release-please · Alerts: SNS email
+```
+
+Daily schedule (America/Chicago), with no human steps:
+
+| Time | Step | Where |
+|---|---|---|
+| 09:00 | EventBridge Scheduler starts the EC2 instance | `infrastructure/environments/dev` |
+| 09:15 | systemd timer runs `incremental --season 2026`; the instance stops itself afterwards | `deploy/ec2/` |
+| 09:45 | Snowflake task `LOAD_DAILY` loads new normalized files, then `LOAD_MANIFESTS` | `infrastructure/snowflake` |
+| ~09:46 | `EXPORT_LEADERBOARDS` writes `leaderboards.json` and a dated archive copy | `infrastructure/snowflake/export.tf` |
+| ~09:51 | CloudFront's 5-minute cache expires; the site shows the new data | `frontend/` |
+
+The dbt models are views, so the leaderboards change as soon as the load
+finishes; dbt runs only when the models change. The normal daily result is
+**PARTIAL (exit 1)**: four games fail points reconciliation every day (see Known
+source limitations).
+
+| Phase | Status |
+|---|---|
+| 1. Local ingestion | complete (2026-12-07) |
+| 2. AWS infrastructure | applied to dev (2026-12-07) |
+| 3. Ingestion on S3 and EC2, daily schedule | complete (2026-12-08) |
+| 4. Snowflake load | complete (2026-12-08) |
+| Failure alerts (option B) | live (2026-12-08) |
+| dbt leaderboards (option A) | live (2026-12-08) |
+| Static JSON export and Vercel frontend (option C) | live (2026-12-09) |
+| First full scheduled day | verified end to end (2026-12-09) |
+
+## Target design
+
+This is the final target. The current architecture above is a cheaper step on
+the way to it: a static JSON file on CloudFront stands in for FastAPI, and
+EventBridge, systemd and Snowflake tasks stand in for Airflow.
 
 ```text
 BBS API ──► Python ingestion ──► S3 (raw + normalized) ──► Snowflake (external stage, COPY INTO)
@@ -24,8 +69,8 @@ Phase 1 is local Python ingestion only. It discovers completed games, paginates
 defensively, pulls player box scores, validates and reconciles them, normalizes
 them, and stores immutable raw and normalized JSON locally. Ingestion state is
 tracked in SQLite, with retries, backfill, incremental, single-game and recovery
-modes. No AWS resources, Terraform, Snowflake, dbt, Airflow, API or frontend code
-exist yet.
+modes. At the end of Phase 1, no AWS resources, Terraform, Snowflake, dbt, Airflow,
+API or frontend code existed yet; later phases added them (see below).
 
 ### Phase 1 status (closeout, 2026-12-07 UTC)
 
@@ -242,9 +287,83 @@ What Step 4 did (the first runs on EC2, 2026-12-08, `v0.3.0`):
     The full log reached CloudWatch and contained no secrets. The hold file
     prevented a power-off.
 
-## Repository structure (ingestion)
+## Phase 4: Snowflake load (complete, 2026-12-08)
+
+Terraform for Snowflake lives in [infrastructure/snowflake](infrastructure/snowflake/README.md),
+a root that a person applies (never CI). It uses the `admin` AWS profile and the
+`NBA_TERRAFORM_SVC` key pair.
+- A storage integration and IAM role give Snowflake read access to
+  `normalized/` and `manifests/` only; `raw/` and `quarantine/` are refused by
+  both the integration and IAM.
+- `NBA.RAW` tables are loaded with `COPY INTO`, which keeps `METADATA$FILENAME`.
+  `NBA.ANALYTICS.CURRENT_MANIFEST` picks the newest manifest, and only the
+  versions it lists count (see the Snowflake publication contract below).
+- Tasks: `LOAD_DAILY` (root, cron 09:45 America/Chicago) → `LOAD_MANIFESTS` →
+  `EXPORT_LEADERBOARDS`. Reruns load 0 files.
+- Verified: 323 games and 7,097 rows on 2026-12-08, the same as the S3 report;
+  324 games after the 2026-12-09 run.
+
+## Failure alerts (live, 2026-12-08)
+
+Email through the SNS topic `nba-analytics-platform-dev-alerts`. A PARTIAL run
+with the usual four failed games does **not** alert.
+
+| Alarm or source | Fires when |
+|---|---|
+| `…-ingestion-run-failed` | a run ends with exit code 2, 3 or 4 |
+| `…-ingestion-failed-games-above-4` | a run reports more than 4 failed games |
+| `…-ingestion-run-missing` | no `run_completed` log line for 26 hours |
+| Snowflake `NBA_TASK_ERRORS` integration | `LOAD_DAILY` or any child task fails |
+
+The alarms use metric filters on the CloudWatch log group
+`/nba-analytics-platform/dev/ingestion`. Because run-missing covers more than a
+day, CloudWatch evaluates it only once an hour (at about :13), using data up to
+the top of the hour. Its OK and ALARM changes can lag the run by up to an hour.
+
+## dbt leaderboards (live, 2026-12-08)
+
+dbt Core project in [transform/](transform/README.md). Everything is a view in
+`NBA.STAGING` and `NBA.MARTS`, built as `NBA_TRANSFORMER` (user `NBA_DBT_SVC`).
+CI runs `dbt parse` only.
+- **Scope:** Regular Season only; suspected duplicate games are removed and team
+  aliases are merged (seed `team_aliases`).
+- **Appeared:** participation `PLAYED`, or `UNKNOWN` with minutes > 0.
+- **Per-game boards:** a player qualifies with appearances in at least 70% of
+  their team's games.
+- **Ties:** like ESPN. Tied players share a rank, everyone tied at the cutoff is
+  shown, and ties are ordered by name.
+- `MARTS.LEADERBOARDS`: 7 stats × 4 periods. `MARTS.LEADERBOARDS_EXPORT`: the
+  same data as one JSON document.
+- An uncached read of `MARTS.LEADERBOARDS` takes about 19 s (stacked views over
+  VARIANT). This is fine for one export a day; revisit before adding an API.
+
+## Public JSON export and frontend (live, 2026-12-09)
+
+- **Export:** after each load, `EXPORT_LEADERBOARDS` unloads the document to the
+  public bucket as `v1/leaderboards.json` and `v1/archive/leaderboards_<data_through>.json`.
+  It refuses to overwrite the latest file with an empty document, and records
+  "exported leaderboards through <date>" in `TASK_HISTORY.RETURN_VALUE`.
+- **CDN:** https://dx2ukvabsm3wd.cloudfront.net/v1/leaderboards.json, HTTPS only.
+  The bucket is private and reachable only through CloudFront (origin access
+  control). Cache: 5 minutes for the latest file, 1 day for the archive.
+- **Frontend:** Vite, React and D3 in [frontend/](frontend/README.md), deployed by
+  Vercel from `main`. Vercel skips the build when nothing under `frontend/`
+  changed. CI (`.github/workflows/frontend.yml`) runs audit, lint, typecheck,
+  tests and build.
+
+**Checking a day's run:** the instance is stopped again; the stream
+`daily-<UTC stamp>` in `/nba-analytics-platform/dev/ingestion` shows
+`run_completed`; `TASK_HISTORY` shows the three tasks SUCCEEDED; and
+`data_through` in the public JSON moved forward (when new games were published).
+
+## Repository structure
 
 ```text
+deploy/ec2/                EC2 systemd timer, run script and auto-stop
+infrastructure/            Terraform: bootstrap, cicd, environments/dev, snowflake, modules
+transform/                 dbt project (staging and marts views)
+frontend/                  Vite + React + D3 site (Vercel)
+.github/workflows/         Terraform, dbt, frontend and release workflows
 ingestion/
 ├── src/
 │   ├── config.py          settings: .env + environment, validated at startup
@@ -780,7 +899,10 @@ row; old versions remain loadable for audit.
 
 ### Other phases
 
+Terraform, the React/D3 frontend and CI/CD are done (see above). Still planned,
+toward the Target design:
 - **Snowflake `MetadataStore`:** `METADATA.NBA_GAME_INGESTION_LOG`.
 - **Airflow:** call `run_ingestion()` daily at 05:00 America/Chicago, branching on
   `exit_code` (1 → alert, 3 → retry tomorrow, 4 → skip).
-- Terraform, FastAPI, React/D3 frontend, CI/CD.
+- **FastAPI** in front of Snowflake, replacing the static JSON file. dbt models
+  would likely become tables or dynamic tables first.
