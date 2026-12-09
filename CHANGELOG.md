@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.7.0...v0.7.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* set Snowflake error_integration on the root load task only ([9c6e030](https://github.com/1godfrey/nba-analytics-platform/commit/9c6e030b9739a846f7c89c64e01eb9b84b9a73a6))
+* set Snowflake error_integration on the root load task only ([4651868](https://github.com/1godfrey/nba-analytics-platform/commit/46518682e9f7b15524bb21d7589a6d737ae28a9b))
+
 ## [0.7.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.6.0...v0.7.0) (2026-12-09)
 
 
