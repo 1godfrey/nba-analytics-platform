@@ -1,0 +1,41 @@
+# Non-secret outputs only.
+
+output "storage_integration_name" {
+  description = "Snowflake storage integration."
+  value       = snowflake_storage_integration_aws.s3_read.name
+}
+
+output "snowflake_s3_read_role_arn" {
+  description = "AWS role the integration assumes (read-only: normalized/ and manifests/)."
+  value       = module.s3_read_role.role_arn
+}
+
+output "storage_allowed_locations" {
+  description = "The only S3 locations any stage on this integration may use."
+  value       = sort(tolist(snowflake_storage_integration_aws.s3_read.storage_allowed_locations))
+}
+
+output "stages" {
+  description = "External stages."
+  value = [
+    "${snowflake_database.nba.name}.${snowflake_stage_external_s3.normalized.schema}.${snowflake_stage_external_s3.normalized.name}",
+    "${snowflake_database.nba.name}.${snowflake_stage_external_s3.manifests.schema}.${snowflake_stage_external_s3.manifests.name}",
+  ]
+}
+
+output "load_tasks" {
+  description = "Load task DAG (root first) and whether it is started."
+  value = {
+    tasks   = ["${snowflake_database.nba.name}.${snowflake_task.load_daily.schema}.${snowflake_task.load_daily.name}", "${snowflake_database.nba.name}.${snowflake_task.load_manifests.schema}.${snowflake_task.load_manifests.name}"]
+    started = var.load_task_enabled
+    cron    = var.load_task_cron
+  }
+}
+
+output "views" {
+  description = "Views for consumers (role NBA_READER)."
+  value = [
+    "${snowflake_database.nba.name}.${snowflake_view.current_manifest.schema}.${snowflake_view.current_manifest.name}",
+    "${snowflake_database.nba.name}.${snowflake_view.player_game_stats_current.schema}.${snowflake_view.player_game_stats_current.name}",
+  ]
+}

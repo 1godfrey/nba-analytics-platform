@@ -72,16 +72,16 @@ jobs:
 
       - name: terraform validate (all roots, no backend, no AWS)
         run: |
-          for root in bootstrap cicd environments/dev; do
+          for root in bootstrap cicd environments/dev snowflake; do
             echo "::group::validate $root"
             terraform -chdir="infrastructure/$root" init -backend=false -input=false
             terraform -chdir="infrastructure/$root" validate
             echo "::endgroup::"
           done
 
-      - name: terraform test (modules, mock provider, no AWS)
+      - name: terraform test (modules + snowflake root, mock providers, no AWS/Snowflake)
         run: |
-          for dir in infrastructure/modules/*/; do
+          for dir in infrastructure/modules/*/ infrastructure/snowflake/; do
             if [ -d "$dir/tests" ]; then
               echo "::group::test $dir"
               terraform -chdir="$dir" init -backend=false -input=false
