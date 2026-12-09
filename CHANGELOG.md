@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.5.1...v0.6.0) (2026-12-09)
+
+
+### Features
+
+* add Snowflake warehouse layer over published S3 data ([b3b18ad](https://github.com/1godfrey/nba-analytics-platform/commit/b3b18adaf884cf697862141fb83dc4ab2fcad2b6))
+* add Snowflake warehouse layer over published S3 data ([7167995](https://github.com/1godfrey/nba-analytics-platform/commit/716799548588e4e044b744feb380421fecedd41c))
+
 ## [0.5.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.5.0...v0.5.1) (2026-12-08)
 
 
