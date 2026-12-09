@@ -73,10 +73,13 @@ locals {
   # same document. Refuses to export when there is no document, so an empty mart
   # never overwrites the latest file. The archive is written before the latest file.
   # data_through comes from TO_CHAR(<DATE>), so the dynamic file name is safe.
+  # A scripting RETURN is not recorded in TASK_HISTORY.RETURN_VALUE, so the result
+  # message is also set with SYSTEM$SET_RETURN_VALUE.
   export_sql = <<-SQL
     EXECUTE IMMEDIATE $$
     DECLARE
       data_through VARCHAR;
+      result VARCHAR;
       no_document EXCEPTION (-20001, 'LEADERBOARDS_EXPORT returned no document; nothing exported');
     BEGIN
       CREATE OR REPLACE TEMPORARY TABLE ${local.export_tmp} AS SELECT doc FROM ${local.export_source_model};
@@ -86,7 +89,9 @@ locals {
       END IF;
       EXECUTE IMMEDIATE 'COPY INTO ${local.export_stage}/archive/leaderboards_' || data_through || '.json FROM (SELECT doc FROM ${local.export_tmp}) ${local.unload_options}';
       COPY INTO ${local.export_stage}/leaderboards.json FROM (SELECT doc FROM ${local.export_tmp}) ${local.unload_options};
-      RETURN 'exported leaderboards through ' || data_through;
+      result := 'exported leaderboards through ' || data_through;
+      CALL SYSTEM$SET_RETURN_VALUE(:result);
+      RETURN result;
     END;
     $$
   SQL
