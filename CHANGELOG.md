@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.10.0...v0.10.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **frontend:** compare the Vercel ignored build step with the last de… ([4f5f622](https://github.com/1godfrey/nba-analytics-platform/commit/4f5f6224b526e06b987f6bb048891aa8a5368c19))
+* **frontend:** compare the Vercel ignored build step with the last deployed commit, not HEAD^ ([7fd8b88](https://github.com/1godfrey/nba-analytics-platform/commit/7fd8b88e13abf4c40c7857b132210e62fca42b63))
+
 ## [0.10.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.9.0...v0.10.0) (2026-12-09)
 
 
