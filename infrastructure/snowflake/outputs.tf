@@ -57,3 +57,19 @@ output "dbt" {
     schemas = ["${local.db}.${snowflake_schema.staging.name}", "${local.db}.${snowflake_schema.marts.name}"]
   }
 }
+
+output "public_export" {
+  description = "Public static JSON export (non-secret)."
+  value = {
+    latest_url        = "${module.public_data.base_url}leaderboards.json"
+    archive_url       = "${module.public_data.base_url}archive/leaderboards_<YYYY-MM-DD>.json"
+    bucket            = module.public_data.bucket_name
+    distribution_id   = module.public_data.distribution_id
+    export_role_arn   = module.public_data.export_role_arn
+    integration       = snowflake_storage_integration_aws.s3_publish.name
+    allowed_locations = sort(tolist(snowflake_storage_integration_aws.s3_publish.storage_allowed_locations))
+    stage             = "${local.db}.${snowflake_stage_external_s3.public.schema}.${snowflake_stage_external_s3.public.name}"
+    task              = "${local.db}.${snowflake_task.export_leaderboards.schema}.${snowflake_task.export_leaderboards.name}"
+    task_started      = var.export_task_enabled
+  }
+}

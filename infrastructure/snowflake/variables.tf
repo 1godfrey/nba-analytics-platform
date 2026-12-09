@@ -113,3 +113,9 @@ variable "dbt_user" {
   type        = string
   default     = "NBA_DBT_SVC"
 }
+
+variable "export_task_enabled" {
+  description = "Start (true) or suspend (false) the public JSON export task. Created suspended; enable after the dbt model LEADERBOARDS_EXPORT exists and a manual export is verified."
+  type        = bool
+  default     = false
+}

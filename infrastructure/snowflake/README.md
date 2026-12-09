@@ -17,7 +17,10 @@ Apply order: `bootstrap` → `cicd` → `environments/dev` → `snowflake`.
 | Snowflake | Tables `RAW.PLAYER_GAME_STATS_FILES` and `RAW.PUBLISHED_VERSIONS_FILES` | One `VARIANT` row per JSONL line, plus the file name, row number, the file's last-modified time and the load time. |
 | Snowflake | Tasks `RAW.LOAD_DAILY` → `RAW.LOAD_MANIFESTS` | Run `COPY INTO` for new files only, daily at 09:45 America/Chicago, which is 30 minutes after the ingestion run. **Created suspended.** |
 | Snowflake | Views `ANALYTICS.CURRENT_MANIFEST` and `ANALYTICS.PLAYER_GAME_STATS_CURRENT` | The publication contract: the latest manifest of each season, and the typed rows of only the files it lists. |
-| Snowflake | Role `NBA_READER` (granted to SYSADMIN) | `SELECT` on the two views and `USAGE` on `NBA_WH`. |
+| Snowflake | Role `NBA_READER` (granted to SYSADMIN and to `NBA_TERRAFORM`) | `SELECT` on the two views (and, through dbt grants, on `MARTS`), and `USAGE` on `NBA_WH`. |
+| AWS | Bucket `nba-analytics-public-<account>-dev`, CloudFront distribution (OAC) | **Public** static JSON export. The bucket itself is private; only the distribution can read it, and only `v1/*`. See [Public JSON export](#public-json-export). |
+| AWS | IAM role `nba-analytics-platform-dev-snowflake-export` | Write and read back objects under `v1/` of the public bucket only. No access to the data bucket. |
+| Snowflake | Storage integration `NBA_S3_PUBLISH`, stage `RAW.PUBLIC_STAGE`, task `RAW.EXPORT_LEADERBOARDS` (child of `LOAD_MANIFESTS`) | Unloads `MARTS.LEADERBOARDS_EXPORT` (dbt) after each daily load. **Created suspended.** |
 
 The service user, warehouse and resource monitor are **not** managed here.
 `setup/account_setup.sql` creates them once, run as ACCOUNTADMIN:
@@ -141,11 +144,42 @@ The counts must match the latest S3 integrity report.
 Once they do, set `load_task_enabled = true` in `terraform.tfvars`, then plan
 and apply again.
 
+## Public JSON export
+
+`LOAD_DAILY` → `LOAD_MANIFESTS` → `EXPORT_LEADERBOARDS` (about 09:46 Chicago)
+reads the one-row dbt model `NBA.MARTS.LEADERBOARDS_EXPORT` and writes:
+
+| File | URL | Cache |
+|---|---|---|
+| `v1/archive/leaderboards_<data_through>.json` | `https://<distribution>.cloudfront.net/v1/archive/leaderboards_<YYYY-MM-DD>.json` | 1 day |
+| `v1/leaderboards.json` (latest; written second) | `https://<distribution>.cloudfront.net/v1/leaderboards.json` | 5 minutes |
+
+`terraform output public_export` shows the URLs. The task refuses to export
+when the model returns no document, so an empty mart never overwrites the
+latest file. `schema_version` `"1"` is a public contract: add fields only; a
+breaking change needs a `v2/` prefix.
+
+Order for a new environment: `dbt build` (creates the model), apply this root,
+export by hand once and check it, then set `export_task_enabled = true` and
+apply again.
+
+```sql
+-- as NBA_TERRAFORM: run the export now. If Snowflake refuses EXECUTE TASK on a
+-- child task, run the task definition (SHOW TASKS ... "definition") by hand.
+EXECUTE TASK NBA.RAW.EXPORT_LEADERBOARDS;
+LIST @NBA.RAW.PUBLIC_STAGE;
+```
+
+**Only unload data that is meant to be public to `PUBLIC_STAGE`.** Anything
+written under `v1/` is on the internet within minutes.
+
 ## Operations
 
 | Task | How |
 |---|---|
 | Pause the daily load | `load_task_enabled = false`, then apply. |
+| Pause the public export | `export_task_enabled = false`, then apply. |
+| Refresh the CDN now | `aws cloudfront create-invalidation --distribution-id <id> --paths "/v1/leaderboards.json" --profile admin` |
 | Change the load time | `load_task_cron`, then apply. Keep it after the 09:15 ingestion run. |
 | Task history | `SELECT * FROM TABLE(NBA.INFORMATION_SCHEMA.TASK_HISTORY()) ORDER BY SCHEDULED_TIME DESC;` |
 | Load history | `SELECT * FROM NBA.INFORMATION_SCHEMA.LOAD_HISTORY ORDER BY LAST_LOAD_TIME DESC;` |

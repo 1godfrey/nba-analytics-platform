@@ -103,3 +103,18 @@ output "snowflake_alerts_role_name" {
   description = "Role the Snowflake notification integration assumes to publish task errors to the alerts topic (created in the snowflake root)."
   value       = "${local.prefix}-snowflake-alerts"
 }
+
+output "public_data_bucket_name" {
+  description = "Bucket for the public static JSON export, served only through CloudFront (created in the snowflake root)."
+  value       = "nba-analytics-public-${var.account_id}-${var.environment}"
+}
+
+output "snowflake_export_role_name" {
+  description = "Role the Snowflake publish integration assumes to write the static JSON export (created in the snowflake root)."
+  value       = "${local.prefix}-snowflake-export"
+}
+
+output "public_cdn_name" {
+  description = "Prefix for the CloudFront distribution, OAC and policies of the public export."
+  value       = "${local.prefix}-public"
+}

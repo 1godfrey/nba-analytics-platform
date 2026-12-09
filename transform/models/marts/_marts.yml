@@ -51,3 +51,12 @@ models:
         data_tests: [not_null]
       - name: value
         data_tests: [not_null]
+
+  - name: leaderboards_export
+    description: >
+      One row, one VARIANT column `doc`: the public JSON document (schema_version
+      "1") that the Snowflake task EXPORT_LEADERBOARDS unloads to
+      v1/leaderboards.json. Additive changes only; breaking changes need v2.
+    columns:
+      - name: doc
+        data_tests: [not_null]

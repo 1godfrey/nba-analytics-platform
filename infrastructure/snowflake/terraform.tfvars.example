@@ -12,3 +12,7 @@ snowflake_account_name      = "<ACCOUNT>"
 
 # Created suspended. Set true after the Step 3 verification.
 # load_task_enabled = false
+
+# Public JSON export task (child of LOAD_MANIFESTS). Created suspended. Set true
+# after dbt has built MARTS.LEADERBOARDS_EXPORT and a manual export is verified.
+# export_task_enabled = false
