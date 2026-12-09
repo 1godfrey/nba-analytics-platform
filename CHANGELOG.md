@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.6.0...v0.7.0) (2026-12-09)
+
+
+### Features
+
+* email alerts for failed or missing ingestion runs and Snowflake load errors ([22aacca](https://github.com/1godfrey/nba-analytics-platform/commit/22aacca8cb0cacc11e66c9a931537cc32a32ac79))
+* Email alerts for failures or errors ([0fc9d24](https://github.com/1godfrey/nba-analytics-platform/commit/0fc9d245a1b0e079beac8ec1fab01c9dcc94d57a))
+
 ## [0.6.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.5.1...v0.6.0) (2026-12-09)
 
 
