@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.12.0...v0.12.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ec2:** ignore public IP drift while the instance is stopped ([cfa4b8a](https://github.com/1godfrey/nba-analytics-platform/commit/cfa4b8a554d3b5e39a3f22799199677d953fa232))
+* **ec2:** ignore public IP drift while the instance is stopped ([7764c0f](https://github.com/1godfrey/nba-analytics-platform/commit/7764c0f69d7a3f18fe004ee96747e4d93f19ffb3))
+
 ## [0.12.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.11.0...v0.12.0) (2026-12-09)
 
 
