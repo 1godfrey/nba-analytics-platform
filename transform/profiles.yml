@@ -1,0 +1,18 @@
+# Connection profile. No secrets or account details here: everything comes from
+# environment variables (see transform/README.md). The private key stays outside
+# the repo; only its path is passed.
+nba:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('DBT_SNOWFLAKE_ACCOUNT') }}"          # <org>-<account>
+      user: "{{ env_var('DBT_SNOWFLAKE_USER', 'NBA_DBT_SVC') }}"
+      authenticator: snowflake_jwt
+      private_key_path: "{{ env_var('DBT_SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      role: NBA_TRANSFORMER
+      warehouse: NBA_WH
+      database: NBA
+      schema: STAGING # default; models set their own schema
+      threads: 4
+      client_session_keep_alive: false

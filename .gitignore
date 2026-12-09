@@ -65,6 +65,9 @@ infrastructure/modules/**/.terraform.lock.hcl
 target/
 dbt_packages/
 profiles.yml
+# Exception: this profile holds only env_var() references (no secrets, no
+# account details) and CI needs it for `dbt parse`.
+!transform/profiles.yml
 .user.yml
 
 # Frontend
