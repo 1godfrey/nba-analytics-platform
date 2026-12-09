@@ -41,6 +41,7 @@ variables {
   snowflake_account_name      = "TA12345"
   snowflake_private_key_path  = "tests/snowflake_root.tftest.hcl"
   load_task_enabled           = false # explicit: terraform test also reads a local terraform.tfvars
+  export_task_enabled         = false
 }
 
 run "integration_only_allows_published_prefixes" {
@@ -110,7 +111,7 @@ run "task_errors_go_to_the_alerts_topic" {
   }
 
   assert {
-    condition     = snowflake_task.load_daily.error_integration == "NBA_TASK_ERRORS" && snowflake_task.load_manifests.error_integration == null
+    condition     = snowflake_task.load_daily.error_integration == "NBA_TASK_ERRORS" && snowflake_task.load_manifests.error_integration == null && snowflake_task.export_leaderboards.error_integration == null
     error_message = "The root task reports errors for the whole graph; Snowflake rejects error_integration on child tasks."
   }
 }
@@ -162,11 +163,66 @@ run "task_can_be_enabled" {
   command = plan
 
   variables {
-    load_task_enabled = true
+    load_task_enabled   = true
+    export_task_enabled = true
   }
 
   assert {
     condition     = snowflake_task.load_daily.started && snowflake_task.load_manifests.started
-    error_message = "load_task_enabled starts both tasks."
+    error_message = "load_task_enabled starts both load tasks."
+  }
+
+  assert {
+    condition     = snowflake_task.export_leaderboards.started
+    error_message = "export_task_enabled starts the export task."
+  }
+}
+
+run "public_export_is_isolated_and_scheduled_after_the_load" {
+  command = apply
+
+  assert {
+    condition     = join(",", tolist(snowflake_storage_integration_aws.s3_publish.storage_allowed_locations)) == "s3://nba-analytics-public-111111111111-dev/v1/"
+    error_message = "The publish integration may only reach v1/ of the separate public bucket."
+  }
+
+  assert {
+    condition     = alltrue([for l in snowflake_storage_integration_aws.s3_read.storage_allowed_locations : !strcontains(l, "public")]) && !strcontains(join(",", tolist(snowflake_storage_integration_aws.s3_publish.storage_allowed_locations)), "nba-analytics-data-")
+    error_message = "Read and publish integrations never share a bucket."
+  }
+
+  assert {
+    condition     = snowflake_storage_integration_aws.s3_publish.storage_aws_role_arn == "arn:aws:iam::111111111111:role/nba-analytics-platform-dev-snowflake-export" && snowflake_storage_integration_aws.s3_publish.storage_aws_external_id == "TESTORG_TA12345_NBA_ANALYTICS_PLATFORM_DEV_S3_PUBLISH"
+    error_message = "The publish integration uses the export role and its own fixed external ID."
+  }
+
+  assert {
+    condition     = snowflake_stage_external_s3.public.url == "s3://nba-analytics-public-111111111111-dev/v1/" && snowflake_stage_external_s3.public.storage_integration == "NBA_S3_PUBLISH"
+    error_message = "The public stage points at v1/ through the publish integration."
+  }
+
+  assert {
+    condition     = contains(tolist(snowflake_task.export_leaderboards.after), "NBA.RAW.LOAD_MANIFESTS") && !snowflake_task.export_leaderboards.started
+    error_message = "The export runs after the manifests load and is created suspended."
+  }
+
+  assert {
+    condition = alltrue([
+      strcontains(snowflake_task.export_leaderboards.sql_statement, "FROM NBA.MARTS.LEADERBOARDS_EXPORT"),
+      strcontains(snowflake_task.export_leaderboards.sql_statement, "@NBA.RAW.PUBLIC_STAGE/leaderboards.json"),
+      strcontains(snowflake_task.export_leaderboards.sql_statement, "@NBA.RAW.PUBLIC_STAGE/archive/leaderboards_"),
+      strcontains(snowflake_task.export_leaderboards.sql_statement, "RAISE no_document"),
+    ])
+    error_message = "The export reads the dbt export model, writes latest and archive files, and refuses an empty document."
+  }
+
+  assert {
+    condition     = strcontains(snowflake_task.export_leaderboards.sql_statement, "TYPE = JSON COMPRESSION = NONE") && strcontains(snowflake_task.export_leaderboards.sql_statement, "SINGLE = TRUE")
+    error_message = "Each file is one uncompressed JSON document."
+  }
+
+  assert {
+    condition     = snowflake_grant_account_role.reader_to_terraform.role_name == "NBA_READER" && snowflake_grant_account_role.reader_to_terraform.parent_role_name == "NBA_TERRAFORM"
+    error_message = "The task owner reads MARTS through NBA_READER."
   }
 }
