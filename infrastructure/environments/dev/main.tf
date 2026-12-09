@@ -84,6 +84,19 @@ module "ingestion_schedule" {
   instance_id         = module.ec2.instance_id
 }
 
+module "alerting" {
+  source = "../../modules/alerting"
+
+  name_prefix               = local.name_prefix
+  environment               = var.environment
+  topic_name                = module.naming.alerts_topic_name
+  alarm_name_prefix         = module.naming.alarm_name_prefix
+  notification_emails       = var.budget_notification_emails
+  ingestion_log_group_name  = module.monitoring.log_group_names["ingestion"]
+  failed_games_threshold    = var.alert_failed_games_threshold
+  run_missing_alarm_enabled = var.ingestion_schedule_enabled
+}
+
 module "budget" {
   source = "../../modules/budget"
 

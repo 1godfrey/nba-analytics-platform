@@ -235,6 +235,7 @@ resource "snowflake_task" "load_daily" {
 
   user_task_timeout_ms            = 600000 # 10 min
   suspend_task_after_num_failures = 3
+  error_integration               = snowflake_notification_integration.task_errors.name
 }
 
 resource "snowflake_task" "load_manifests" {
@@ -246,6 +247,8 @@ resource "snowflake_task" "load_manifests" {
   sql_statement = local.copy_sql.manifests
   after         = ["${local.db}.${snowflake_schema.raw.name}.${snowflake_task.load_daily.name}"]
   comment       = "Child of LOAD_DAILY: load new manifests."
+
+  error_integration = snowflake_notification_integration.task_errors.name
 
   user_task_timeout_ms = 600000
 }

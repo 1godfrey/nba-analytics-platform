@@ -14,6 +14,8 @@ locals {
   ci_role_arns     = "${local.arn}:iam::${local.acct}:role/${var.name_prefix}-github-*"
   scheduler_role   = "${local.arn}:iam::${local.acct}:role/${var.scheduler_role_name}"
   schedule_arn     = "${local.arn}:scheduler:${local.region}:${local.acct}:schedule/${var.schedule_group_name}/${var.ingestion_schedule_name}"
+  alerts_topic_arn = "${local.arn}:sns:${local.region}:${local.acct}:${var.alerts_topic_name}"
+  alarm_arns       = "${local.arn}:cloudwatch:${local.region}:${local.acct}:alarm:${var.alarm_name_prefix}-*"
   region_condition = { test = "StringEquals", variable = "aws:RequestedRegion", values = [var.aws_region] }
 }
 
@@ -50,7 +52,7 @@ data "aws_iam_policy_document" "read" {
   statement {
     sid       = "NotResourceScopableReads"
     effect    = "Allow"
-    actions   = ["ec2:Describe*", "logs:DescribeLogGroups"]
+    actions   = ["ec2:Describe*", "logs:DescribeLogGroups", "logs:DescribeMetricFilters", "cloudwatch:DescribeAlarms"]
     resources = ["*"]
   }
 
@@ -122,6 +124,25 @@ data "aws_iam_policy_document" "read" {
     effect    = "Allow"
     actions   = ["scheduler:GetSchedule"]
     resources = [local.schedule_arn]
+  }
+
+  statement {
+    sid    = "AlertsTopicRead"
+    effect = "Allow"
+    actions = [
+      "sns:GetTopicAttributes",
+      "sns:ListTagsForResource",
+      "sns:ListSubscriptionsByTopic",
+      "sns:GetSubscriptionAttributes",
+    ]
+    resources = [local.alerts_topic_arn, "${local.alerts_topic_arn}:*"]
+  }
+
+  statement {
+    sid       = "AlarmTagsRead"
+    effect    = "Allow"
+    actions   = ["cloudwatch:ListTagsForResource"]
+    resources = [local.alarm_arns]
   }
 }
 
@@ -385,6 +406,41 @@ data "aws_iam_policy_document" "apply_scheduler" {
       variable = "iam:PassedToService"
       values   = ["scheduler.amazonaws.com"]
     }
+  }
+}
+
+# --------------------------------------------------------------------- apply: alerting
+# One SNS topic (and its email subscriptions), metric filters on the project's
+# own log groups, and alarms named <prefix>-*. No IAM, no publishing.
+data "aws_iam_policy_document" "apply_alerting" {
+  statement {
+    sid    = "AlertsTopicWrite"
+    effect = "Allow"
+    actions = [
+      "sns:CreateTopic",
+      "sns:DeleteTopic",
+      "sns:SetTopicAttributes",
+      "sns:TagResource",
+      "sns:UntagResource",
+      "sns:Subscribe",
+      "sns:Unsubscribe",
+      "sns:SetSubscriptionAttributes",
+    ]
+    resources = [local.alerts_topic_arn, "${local.alerts_topic_arn}:*"]
+  }
+
+  statement {
+    sid       = "ProjectLogMetricFilters"
+    effect    = "Allow"
+    actions   = ["logs:PutMetricFilter", "logs:DeleteMetricFilter"]
+    resources = [local.log_group_arns]
+  }
+
+  statement {
+    sid       = "ProjectAlarms"
+    effect    = "Allow"
+    actions   = ["cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:TagResource", "cloudwatch:UntagResource"]
+    resources = [local.alarm_arns]
   }
 }
 

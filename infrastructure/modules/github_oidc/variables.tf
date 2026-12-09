@@ -131,6 +131,16 @@ variable "budget_name" {
   type        = string
 }
 
+variable "alerts_topic_name" {
+  description = "SNS alerts topic the apply role may manage (with its subscriptions)."
+  type        = string
+}
+
+variable "alarm_name_prefix" {
+  description = "The apply role may manage only CloudWatch alarms named <prefix>-*."
+  type        = string
+}
+
 variable "runtime_role_name" {
   description = "EC2 runtime role (and instance profile) name the apply role may manage."
   type        = string

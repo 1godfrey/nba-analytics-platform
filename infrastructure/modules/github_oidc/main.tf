@@ -162,6 +162,12 @@ resource "aws_iam_policy" "apply_scheduler" {
   policy      = data.aws_iam_policy_document.apply_scheduler.json
 }
 
+resource "aws_iam_policy" "apply_alerting" {
+  name        = "${var.name_prefix}-tf-apply-alerting"
+  description = "Terraform apply: the alerts SNS topic, log metric filters and project alarms"
+  policy      = data.aws_iam_policy_document.apply_alerting.json
+}
+
 resource "aws_iam_role_policy_attachment" "plan" {
   for_each = {
     read       = aws_iam_policy.read.arn
@@ -179,6 +185,7 @@ resource "aws_iam_role_policy_attachment" "apply" {
     apply_core      = aws_iam_policy.apply_core.arn
     apply_ec2       = aws_iam_policy.apply_ec2.arn
     apply_scheduler = aws_iam_policy.apply_scheduler.arn
+    apply_alerting  = aws_iam_policy.apply_alerting.arn
   }
 
   role       = aws_iam_role.apply.name

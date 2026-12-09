@@ -189,3 +189,9 @@ variable "budget_cost_filter_tag" {
   })
   default = null
 }
+
+variable "alert_failed_games_threshold" {
+  description = "Email when a daily run has MORE failed games than this (known baseline on 2026-12-08: 4 points-mismatch games)."
+  type        = number
+  default     = 4
+}

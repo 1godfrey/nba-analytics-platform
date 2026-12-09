@@ -63,6 +63,8 @@ module "github_oidc" {
   data_bucket_name           = module.naming.data_bucket_name
   budget_name                = module.naming.budget_name
   runtime_role_name          = module.naming.runtime_role_name
+  alerts_topic_name          = module.naming.alerts_topic_name
+  alarm_name_prefix          = module.naming.alarm_name_prefix
   scheduler_role_name        = module.naming.scheduler_role_name
   ingestion_schedule_name    = module.naming.ingestion_schedule_name
   schedule_group_name        = module.naming.schedule_group_name
