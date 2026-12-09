@@ -63,7 +63,12 @@ runs checks (`.github/workflows/frontend.yml`) and holds no Vercel token.
    preview URL.
 
 `vercel.json` also:
-- skips a build when nothing under `frontend/` changed (`ignoreCommand`);
+- skips a build when nothing under `frontend/` changed since the last
+  successful deployment (`ignoreCommand`, comparing with
+  `VERCEL_GIT_PREVIOUS_SHA`). With no earlier deployment, or when that commit
+  isn't in Vercel's shallow clone, it always builds. (Comparing only with
+  `HEAD^` skipped the first deploy, because the newest commit on `main` was a
+  release-please merge.)
 - sets security headers (CSP allowing data only from the CloudFront host,
   `nosniff`, no framing) and long caching for the hashed files in `assets/`.
 
