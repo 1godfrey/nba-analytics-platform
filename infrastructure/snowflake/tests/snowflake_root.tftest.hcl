@@ -110,8 +110,8 @@ run "task_errors_go_to_the_alerts_topic" {
   }
 
   assert {
-    condition     = snowflake_task.load_daily.error_integration == "NBA_TASK_ERRORS" && snowflake_task.load_manifests.error_integration == "NBA_TASK_ERRORS"
-    error_message = "Both load tasks report errors."
+    condition     = snowflake_task.load_daily.error_integration == "NBA_TASK_ERRORS" && snowflake_task.load_manifests.error_integration == null
+    error_message = "The root task reports errors for the whole graph; Snowflake rejects error_integration on child tasks."
   }
 }
 

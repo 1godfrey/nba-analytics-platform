@@ -248,7 +248,8 @@ resource "snowflake_task" "load_manifests" {
   after         = ["${local.db}.${snowflake_schema.raw.name}.${snowflake_task.load_daily.name}"]
   comment       = "Child of LOAD_DAILY: load new manifests."
 
-  error_integration = snowflake_notification_integration.task_errors.name
+  # No error_integration here: Snowflake allows it only on the root task, and
+  # child tasks report errors through LOAD_DAILY's integration.
 
   user_task_timeout_ms = 600000
 }
