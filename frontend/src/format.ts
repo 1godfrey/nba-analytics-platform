@@ -48,6 +48,16 @@ export function orderedStats(present: string[]): string[] {
   return [...STATS, ...extra];
 }
 
+/**
+ * Fixed accent slot (1-8) per statistic, the same on every tab: color follows
+ * the stat, never its position. Slots map to the validated categorical palette
+ * in styles.css. New stats share slot 8.
+ */
+export function statSlot(stat: string): number {
+  const i = (STATS as readonly string[]).indexOf(stat);
+  return i === -1 ? 8 : i + 1;
+}
+
 export function isPerGame(period: string): boolean {
   return period === "season_per_game";
 }

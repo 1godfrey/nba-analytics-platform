@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { periodLabel } from "../format";
 
 interface Props {
@@ -12,9 +12,35 @@ export function tabId(period: string): string {
   return `tab-${period}`;
 }
 
-/** WAI-ARIA tabs: arrow keys move between tabs, Home/End jump, roving tabindex. */
+interface Indicator {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * WAI-ARIA tabs (arrow keys, Home/End, roving tabindex) drawn as a segmented
+ * control. A pill slides under the selected tab; its position is measured, so
+ * it follows wrapping and resizing.
+ */
 export function PeriodTabs({ periods, selected, onSelect, panelId }: Props) {
+  const listRef = useRef<HTMLDivElement>(null);
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [ind, setInd] = useState<Indicator | null>(null);
+
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = refs.current[selected];
+      if (!el || el.offsetWidth === 0) return;
+      setInd({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined" || !listRef.current) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(listRef.current);
+    return () => ro.disconnect();
+  }, [selected, periods]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const i = periods.indexOf(selected);
@@ -31,8 +57,13 @@ export function PeriodTabs({ periods, selected, onSelect, panelId }: Props) {
     refs.current[p]?.focus();
   }
 
+  const indicatorStyle: CSSProperties | undefined = ind
+    ? { width: ind.w, height: ind.h, transform: `translate(${ind.x}px, ${ind.y}px)` }
+    : undefined;
+
   return (
-    <div className="tabs" role="tablist" aria-label="Period" onKeyDown={onKeyDown}>
+    <div className="tabs" role="tablist" aria-label="Period" onKeyDown={onKeyDown} ref={listRef}>
+      {ind && <span className="tab-indicator" aria-hidden="true" style={indicatorStyle} />}
       {periods.map((p) => (
         <button
           key={p}

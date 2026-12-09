@@ -17,6 +17,14 @@ describe("BoardCard", () => {
     expect(widths[1]).toBeLessThan(widths[0]!);
   });
 
+  it("colors the card by its stat and marks the leader", () => {
+    const { container } = render(<BoardCard stat="rebounds" period="latest_game_day" board={board} index={2} />);
+    const card = container.querySelector<HTMLElement>(".card")!;
+    expect(card.dataset.slot).toBe("2");
+    expect(card.style.getPropertyValue("--i")).toBe("2");
+    expect(container.querySelectorAll(".row.leader")).toHaveLength(1);
+  });
+
   it("marks ties", () => {
     render(<BoardCard stat="points" period="latest_game_day" board={board} />);
     expect(screen.getAllByText("T-2")).toHaveLength(2);

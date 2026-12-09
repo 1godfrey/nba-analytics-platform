@@ -36,6 +36,16 @@ describe("App", () => {
     expect(window.location.hash).toBe("#period=season_per_game");
   });
 
+  it("follows the URL hash when it changes", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse()));
+    render(<App />);
+    await screen.findByText("Jayson Tatum");
+    window.location.hash = "#period=season_per_game";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    expect(await screen.findByText("Luka Doncic")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Per game" }).getAttribute("aria-selected")).toBe("true");
+  });
+
   it("shows an error with a working retry", async () => {
     const fetchMock = vi
       .fn()
