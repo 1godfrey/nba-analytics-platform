@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.7.1...v0.8.0) (2026-12-09)
+
+
+### Features
+
+* dbt leaderboards over the published Snowflake data ([54513a3](https://github.com/1godfrey/nba-analytics-platform/commit/54513a3e776918f7d2df028ac236c083ddd5af0e))
+* Dbt leaderboards over the published Snowflake data ([0475e56](https://github.com/1godfrey/nba-analytics-platform/commit/0475e5616ba2233a09a5d70b2231be881ce5e402))
+
+
+### Bug Fixes
+
+* commit the dbt profile (env_var references only) so CI can run dbt parse ([a1fe938](https://github.com/1godfrey/nba-analytics-platform/commit/a1fe93814be029df269fe2b7080e9669176c9872))
+
 ## [0.7.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.7.0...v0.7.1) (2026-12-09)
 
 
