@@ -1,0 +1,40 @@
+{
+  "name": "nba-leaderboards-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Static NBA leaderboards page: reads the public JSON export (CloudFront) in the browser.",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "lint": "eslint .",
+    "typecheck": "tsc -b --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "d3-scale": "^4.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/d3-scale": "^4.0.9",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.5.0",
+    "jsdom": "^26.1.0",
+    "typescript": "~5.9",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
+  }
+}
