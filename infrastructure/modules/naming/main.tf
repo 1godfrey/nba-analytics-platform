@@ -83,3 +83,8 @@ output "runtime_boundary_policy_name" {
   description = "Permissions boundary policy for the runtime role."
   value       = "${local.prefix}-ec2-runtime-boundary"
 }
+
+output "snowflake_s3_read_role_name" {
+  description = "Role the Snowflake storage integration assumes to read published data (created in the snowflake root)."
+  value       = "${local.prefix}-snowflake-read"
+}

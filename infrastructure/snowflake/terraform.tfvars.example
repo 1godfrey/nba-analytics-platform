@@ -1,0 +1,14 @@
+# Copy to terraform.tfvars (git-ignored). No credentials here: the private key
+# stays in a file outside the repo and only its path is configured.
+expected_account_id = "<12-DIGIT-AWS-ACCOUNT-ID>"
+aws_profile         = "<sso-profile>"
+owner               = "<your-name-or-team>"
+
+# Account identifier <org>-<account>, split in two.
+snowflake_organization_name = "<ORG>"
+snowflake_account_name      = "<ACCOUNT>"
+
+# snowflake_private_key_path = "~/.snowflake/nba_terraform_rsa_key.p8"
+
+# Created suspended. Set true after the Step 3 verification.
+# load_task_enabled = false
