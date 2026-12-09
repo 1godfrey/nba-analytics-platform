@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.9.0...v0.10.0) (2026-12-09)
+
+
+### Features
+
+* leaderboards frontend (Vite + React + D3) for Vercel ([8ba2388](https://github.com/1godfrey/nba-analytics-platform/commit/8ba23888e3970fe5a0438a68a2f0f2a079ace7cc))
+* Leaderboards frontend (Vite + React + D3) for Vercel ([c949faa](https://github.com/1godfrey/nba-analytics-platform/commit/c949faa97c3d37b1b5f0ba703788e452a89150fe))
+
 ## [0.9.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.8.0...v0.9.0) (2026-12-09)
 
 
