@@ -81,7 +81,10 @@ resource "aws_instance" "this" {
   lifecycle {
     # A new AL2023 release changes the SSM parameter; do not replace the host
     # automatically. Roll the AMI deliberately with `terraform apply -replace`.
-    ignore_changes = [ami]
+    # A stopped instance has no public IP, so a refresh reads
+    # associate_public_ip_address = false and would force a replacement. The
+    # instance is stopped most of the day (daily auto-stop), so ignore that drift.
+    ignore_changes = [ami, associate_public_ip_address]
   }
 }
 
