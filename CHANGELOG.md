@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.10.1...v0.11.0) (2026-12-09)
+
+
+### Features
+
+* **frontend:** arena-night redesign with stat accents and animations ([eb92489](https://github.com/1godfrey/nba-analytics-platform/commit/eb92489206173831d0c71c51bbd95202bcaa97e1))
+* **frontend:** Arena-night redesign with stat accents and animations ([f469615](https://github.com/1godfrey/nba-analytics-platform/commit/f469615980c891f33cfce0e3d841c0eefc0d6010))
+
 ## [0.10.1](https://github.com/1godfrey/nba-analytics-platform/compare/v0.10.0...v0.10.1) (2026-12-09)
 
 
