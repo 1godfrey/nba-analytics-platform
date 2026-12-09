@@ -39,3 +39,12 @@ output "views" {
     "${snowflake_database.nba.name}.${snowflake_view.player_game_stats_current.schema}.${snowflake_view.player_game_stats_current.name}",
   ]
 }
+
+output "task_error_integration" {
+  description = "Notification integration the load tasks send errors to (the alerts SNS topic)."
+  value = {
+    name     = snowflake_notification_integration.task_errors.name
+    topic    = local.alerts_topic_arn
+    role_arn = module.sns_publish_role.role_arn
+  }
+}

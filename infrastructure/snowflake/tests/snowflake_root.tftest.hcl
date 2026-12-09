@@ -20,6 +20,13 @@ mock_provider "aws" {
 }
 
 mock_provider "snowflake" {
+  mock_resource "snowflake_notification_integration" {
+    defaults = {
+      aws_sns_iam_user_arn = "arn:aws:iam::222222222222:user/abc1-s-test"
+      aws_sns_external_id  = "TEST_SNS_EXTERNAL_ID"
+    }
+  }
+
   mock_resource "snowflake_storage_integration_aws" {
     defaults = {
       describe_output = [{ iam_user_arn = "arn:aws:iam::222222222222:user/abc1-s-test", external_id = "", allowed_locations = [], blocked_locations = [], comment = "", enabled = true, id = "", object_acl = "", provider = "S3", role_arn = "", use_privatelink_endpoint = false }]
@@ -33,6 +40,7 @@ variables {
   snowflake_organization_name = "TESTORG"
   snowflake_account_name      = "TA12345"
   snowflake_private_key_path  = "tests/snowflake_root.tftest.hcl"
+  load_task_enabled           = false # explicit: terraform test also reads a local terraform.tfvars
 }
 
 run "integration_only_allows_published_prefixes" {
@@ -85,6 +93,25 @@ run "tasks_created_suspended_and_ordered" {
   assert {
     condition     = strcontains(snowflake_task.load_manifests.sql_statement, "@NBA.RAW.MANIFESTS_STAGE")
     error_message = "Manifest load reads the manifests stage."
+  }
+}
+
+run "task_errors_go_to_the_alerts_topic" {
+  command = apply
+
+  assert {
+    condition     = snowflake_notification_integration.task_errors.aws_sns_topic_arn == "arn:aws:sns:us-east-2:111111111111:nba-analytics-platform-dev-alerts"
+    error_message = "Task errors publish to the project's alerts topic."
+  }
+
+  assert {
+    condition     = snowflake_notification_integration.task_errors.notification_provider == "AWS_SNS"
+    error_message = "Outbound SNS error notifications."
+  }
+
+  assert {
+    condition     = snowflake_task.load_daily.error_integration == "NBA_TASK_ERRORS" && snowflake_task.load_manifests.error_integration == "NBA_TASK_ERRORS"
+    error_message = "Both load tasks report errors."
   }
 }
 

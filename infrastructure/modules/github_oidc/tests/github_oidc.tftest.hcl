@@ -26,6 +26,8 @@ variables {
   scheduler_role_name         = "nba-analytics-platform-dev-scheduler"
   ingestion_schedule_name     = "nba-analytics-platform-dev-ingestion-start"
   schedule_group_name         = "nba-analytics-platform-dev"
+  alerts_topic_name           = "nba-analytics-platform-dev-alerts"
+  alarm_name_prefix           = "nba-analytics-platform-dev"
 }
 
 run "trusts_are_exact_and_separate" {
@@ -98,7 +100,7 @@ run "apply_policies_are_scoped" {
   # No allow statement grants a whole service.
   assert {
     condition = alltrue(flatten([
-      for d in [data.aws_iam_policy_document.apply_core, data.aws_iam_policy_document.apply_ec2, data.aws_iam_policy_document.apply_scheduler, data.aws_iam_policy_document.read] :
+      for d in [data.aws_iam_policy_document.apply_core, data.aws_iam_policy_document.apply_ec2, data.aws_iam_policy_document.apply_scheduler, data.aws_iam_policy_document.apply_alerting, data.aws_iam_policy_document.read] :
       [for s in d.statement : [for a in s.actions : !endswith(a, ":*") && a != "*"]]
     ]))
     error_message = "No service-wide wildcard actions in allow policies."
@@ -170,8 +172,35 @@ run "scheduler_policy_is_one_schedule_and_pass_to_scheduler_only" {
   }
 
   assert {
-    condition     = toset(keys(aws_iam_role_policy_attachment.apply)) == toset(["read", "guardrails", "apply_core", "apply_ec2", "apply_scheduler"])
-    error_message = "The apply role gets exactly the read, guardrail, core, EC2 and scheduler policies."
+    condition     = toset(keys(aws_iam_role_policy_attachment.apply)) == toset(["read", "guardrails", "apply_core", "apply_ec2", "apply_scheduler", "apply_alerting"])
+    error_message = "The apply role gets exactly the read, guardrail, core, EC2, scheduler and alerting policies."
+  }
+}
+
+run "alerting_policy_is_topic_filters_and_named_alarms_only" {
+  command = plan
+
+  assert {
+    condition = alltrue(flatten([
+      for s in data.aws_iam_policy_document.apply_alerting.statement : [
+        for r in s.resources : contains([
+          "arn:aws:sns:us-east-2:111111111111:nba-analytics-platform-dev-alerts",
+          "arn:aws:sns:us-east-2:111111111111:nba-analytics-platform-dev-alerts:*",
+          "arn:aws:logs:us-east-2:111111111111:log-group:/nba-analytics-platform/dev/*",
+          "arn:aws:cloudwatch:us-east-2:111111111111:alarm:nba-analytics-platform-dev-*",
+        ], r)
+      ]
+    ]))
+    error_message = "Alerting writes are limited to the alerts topic, project log groups and project-named alarms."
+  }
+
+  assert {
+    condition = !anytrue(flatten([
+      for s in data.aws_iam_policy_document.apply_alerting.statement : [
+        for a in s.actions : startswith(a, "iam:") || a == "sns:Publish" || startswith(a, "logs:PutLogEvents") || startswith(a, "logs:Get")
+      ]
+    ]))
+    error_message = "The alerting policy grants no IAM, publishing or log-reading actions."
   }
 }
 

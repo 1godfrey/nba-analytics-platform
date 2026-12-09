@@ -88,3 +88,18 @@ output "snowflake_s3_read_role_name" {
   description = "Role the Snowflake storage integration assumes to read published data (created in the snowflake root)."
   value       = "${local.prefix}-snowflake-read"
 }
+
+output "alerts_topic_name" {
+  description = "SNS topic for operational alerts (created in the dev root)."
+  value       = "${local.prefix}-alerts"
+}
+
+output "alarm_name_prefix" {
+  description = "Every CloudWatch alarm of this environment is named <prefix>-<alarm>."
+  value       = local.prefix
+}
+
+output "snowflake_alerts_role_name" {
+  description = "Role the Snowflake notification integration assumes to publish task errors to the alerts topic (created in the snowflake root)."
+  value       = "${local.prefix}-snowflake-alerts"
+}

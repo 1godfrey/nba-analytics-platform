@@ -117,3 +117,13 @@ output "ssm_connect_command" {
   description = "[Ops] Open a shell on the host via Session Manager."
   value       = "aws ssm start-session --target ${module.ec2.instance_id} --region ${var.aws_region}"
 }
+
+output "alerts_topic_arn" {
+  description = "SNS topic for operational alerts (email; the Snowflake task error integration publishes here too)."
+  value       = module.alerting.topic_arn
+}
+
+output "alarm_names" {
+  description = "CloudWatch alarms that email the alerts topic."
+  value       = module.alerting.alarm_names
+}

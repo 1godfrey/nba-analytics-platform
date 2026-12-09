@@ -26,6 +26,6 @@ provider "snowflake" {
   authenticator     = "SNOWFLAKE_JWT"
   private_key       = file(pathexpand(var.snowflake_private_key_path))
 
-  # snowflake_table is still a preview resource in provider 2.x.
-  preview_features_enabled = ["snowflake_table_resource"]
+  # Still preview resources in provider 2.x.
+  preview_features_enabled = ["snowflake_table_resource", "snowflake_notification_integration_resource"]
 }

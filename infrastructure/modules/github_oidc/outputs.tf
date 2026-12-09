@@ -31,5 +31,6 @@ output "policy_documents" {
     apply_core      = data.aws_iam_policy_document.apply_core.json
     apply_ec2       = data.aws_iam_policy_document.apply_ec2.json
     apply_scheduler = data.aws_iam_policy_document.apply_scheduler.json
+    apply_alerting  = data.aws_iam_policy_document.apply_alerting.json
   }
 }
