@@ -48,3 +48,12 @@ output "task_error_integration" {
     role_arn = module.sns_publish_role.role_arn
   }
 }
+
+output "dbt" {
+  description = "dbt identity and target schemas (transform/)."
+  value = {
+    user    = var.dbt_user
+    role    = snowflake_account_role.transformer.name
+    schemas = ["${local.db}.${snowflake_schema.staging.name}", "${local.db}.${snowflake_schema.marts.name}"]
+  }
+}

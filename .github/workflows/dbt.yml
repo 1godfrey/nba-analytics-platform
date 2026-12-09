@@ -1,0 +1,49 @@
+name: dbt
+
+# Static checks for the dbt project (transform/). `dbt parse` compiles the
+# project graph (refs, sources, tests, YAML) WITHOUT connecting to Snowflake:
+# no Snowflake credentials exist in GitHub. Building runs from a laptop.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "transform/**"
+      - ".github/workflows/dbt.yml"
+  push:
+    branches: [main]
+    paths:
+      - "transform/**"
+      - ".github/workflows/dbt.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  parse:
+    name: dbt parse
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: transform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: transform/requirements.txt
+
+      - name: Install dbt
+        run: python -m pip install -r requirements.txt
+
+      - name: dbt parse (no connection)
+        env:
+          # Placeholders: parse never connects.
+          DBT_SNOWFLAKE_ACCOUNT: placeholder-account
+          DBT_SNOWFLAKE_PRIVATE_KEY_PATH: /dev/null
+        run: dbt parse --profiles-dir . --no-use-colors

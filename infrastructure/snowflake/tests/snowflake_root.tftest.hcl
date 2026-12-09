@@ -115,6 +115,35 @@ run "task_errors_go_to_the_alerts_topic" {
   }
 }
 
+run "dbt_role_is_scoped" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for g in snowflake_grant_privileges_to_account_role.transformer_build_schemas :
+      join(",", sort(tolist(g.privileges))) == "CREATE TABLE,CREATE VIEW,USAGE"
+    ])
+    error_message = "dbt may only create views/tables (seeds) in STAGING and MARTS."
+  }
+
+  assert {
+    condition     = toset([for g in snowflake_grant_privileges_to_account_role.transformer_build_schemas : g.on_schema[0].schema_name]) == toset(["NBA.STAGING", "NBA.MARTS"])
+    error_message = "dbt builds only into STAGING and MARTS (never RAW or ANALYTICS)."
+  }
+
+  assert {
+    condition = alltrue([
+      for g in snowflake_grant_privileges_to_account_role.transformer_sources : join(",", tolist(g.privileges)) == "SELECT"
+    ])
+    error_message = "dbt only reads the ANALYTICS views."
+  }
+
+  assert {
+    condition     = snowflake_grant_account_role.transformer_to_dbt_user.user_name == "NBA_DBT_SVC"
+    error_message = "The role is granted to the dbt service user."
+  }
+}
+
 run "views_follow_publication_contract" {
   command = apply
 

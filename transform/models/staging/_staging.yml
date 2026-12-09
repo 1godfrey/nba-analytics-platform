@@ -1,0 +1,36 @@
+version: 2
+
+models:
+  - name: stg_games
+    description: Published Regular Season games from the current manifest.
+    columns:
+      - name: game_id
+        data_tests: [unique, not_null]
+      - name: game_date
+        data_tests: [not_null]
+      - name: player_count
+        data_tests: [not_null]
+      - name: season_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Regular Season"]
+
+  - name: stg_player_game_stats
+    description: Regular Season player-game rows, canonical team names, APPEARED flag.
+    columns:
+      - name: game_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_games')
+                field: game_id
+      - name: player_id
+        data_tests: [not_null]
+      - name: team_name
+        data_tests: [not_null]
+      - name: appeared
+        data_tests: [not_null]
+      - name: points
+        data_tests: [not_null]

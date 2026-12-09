@@ -1,0 +1,17 @@
+version: 2
+
+sources:
+  - name: analytics
+    description: >
+      Terraform-managed views over the loaded S3 files (infrastructure/snowflake).
+      Already filtered to the files listed in the latest published-versions
+      manifest of each season (the publication contract).
+    database: NBA
+    schema: ANALYTICS
+    tables:
+      - name: player_game_stats_current
+        identifier: PLAYER_GAME_STATS_CURRENT
+        description: Typed player-game rows of the currently published version of each game.
+      - name: current_manifest
+        identifier: CURRENT_MANIFEST
+        description: One row per published game from the latest manifest of each season.

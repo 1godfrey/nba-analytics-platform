@@ -1,0 +1,15 @@
+version: 2
+
+models:
+  - name: int_games_deduplicated
+    description: Published Regular Season games with suspected duplicate copies flagged (is_kept).
+    columns:
+      - name: game_id
+        data_tests: [unique, not_null]
+      - name: team_count
+        description: Distinct canonical teams in the game; must be 2.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [2]
+                quote: false

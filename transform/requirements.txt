@@ -1,0 +1,4 @@
+# dbt Core 1.12 for the NBA transform project. Install into transform/.venv:
+#   python -m venv transform/.venv && transform/.venv/Scripts/python -m pip install -r transform/requirements.txt
+dbt-core~=1.12.0
+dbt-snowflake~=1.12.0
