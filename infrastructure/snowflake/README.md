@@ -70,6 +70,44 @@ it into the repo, a ticket or a chat.
 Check that `RSA_PUBLIC_KEY_FP` in `DESC USER NBA_TERRAFORM_SVC` equals
 `SHA256:<fingerprint>` from step 1.
 
+## dbt service user
+
+dbt (see `transform/`) logs in as `NBA_DBT_SVC` with role `NBA_TRANSFORMER`.
+That role can read the two `ANALYTICS` views and build views in `STAGING` and
+`MARTS`, plus seed tables in `STAGING`. It cannot touch `RAW`, the stages, the
+integration or the tasks. `NBA_TERRAFORM` has no `CREATE USER`, so a human
+creates this login.
+
+### 1. Create a key pair (Git Bash on the laptop)
+
+```bash
+cd ~/.snowflake
+openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out nba_dbt_rsa_key.p8 -nocrypt
+openssl rsa -in nba_dbt_rsa_key.p8 -pubout -out nba_dbt_rsa_key.pub
+grep -v "PUBLIC KEY" nba_dbt_rsa_key.pub | tr -d '\r\n'; echo     # one-line public key body
+openssl rsa -pubin -in nba_dbt_rsa_key.pub -outform DER | openssl dgst -sha256 -binary | openssl enc -base64
+```
+
+Then, in PowerShell:
+
+```powershell
+icacls "$env:USERPROFILE\.snowflake\nba_dbt_rsa_key.p8" /inheritance:r /grant:r "${env:USERNAME}:R"
+```
+
+### 2. Create the user
+
+1. Paste `setup/dbt_user.sql` into a Snowsight worksheet as **ACCOUNTADMIN**.
+2. Replace `<PUBLIC_KEY_BODY>` with the one-line key. Do not save that edit to
+   the repo.
+3. Click **Run All**.
+
+Check that `RSA_PUBLIC_KEY_FP` equals `SHA256:<fingerprint>` from step 1.
+
+### 3. Apply this root
+
+The apply creates the role, the schemas and the grants, and grants the role to
+the user.
+
 ## Apply (human, after approval)
 
 ```bash

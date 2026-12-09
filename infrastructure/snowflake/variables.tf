@@ -107,3 +107,9 @@ variable "load_task_cron" {
     error_message = "load_task_cron must be '<min> <hour> <dom> <month> <dow> <Area/City>'."
   }
 }
+
+variable "dbt_user" {
+  description = "dbt service user created by setup/dbt_user.sql (granted NBA_TRANSFORMER here)."
+  type        = string
+  default     = "NBA_DBT_SVC"
+}

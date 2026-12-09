@@ -1,0 +1,35 @@
+name: nba
+version: "1.0.0"
+config-version: 2
+profile: nba
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Per-game averages: a player qualifies after appearing in at least this share
+  # of their (current) team's games.
+  min_games_pct: 0.7
+  # Rows per leaderboard before ties (ties at the cutoff are all shown).
+  leaderboard_size: 5
+  # Rolling window for the "last 7 days" period, ending on the latest game day.
+  last_n_days: 7
+
+models:
+  nba:
+    +materialized: view # always current after the 09:45 Snowflake load; no dbt schedule needed
+    staging:
+      +schema: staging
+    intermediate:
+      +schema: staging
+    marts:
+      +schema: marts
+      +grants:
+        select: ["NBA_READER"]
+
+seeds:
+  nba:
+    +schema: staging

@@ -1,0 +1,17 @@
+version: 2
+
+seeds:
+  - name: team_aliases
+    description: >
+      Duplicate team entities in the source, mapped to the canonical team name.
+      The source has a second Portland entity ("Portland Trailblazers") with its
+      own team ID, which creates duplicate games (README: Known source limitations).
+    config:
+      column_types:
+        source_team_name: varchar
+        canonical_team_name: varchar
+    columns:
+      - name: source_team_name
+        data_tests: [unique, not_null]
+      - name: canonical_team_name
+        data_tests: [not_null]

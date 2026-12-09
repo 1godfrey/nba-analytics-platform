@@ -1,0 +1,53 @@
+version: 2
+
+models:
+  - name: fct_player_games
+    description: One row per player per published Regular Season game (duplicate games removed).
+    columns:
+      - name: game_id
+        data_tests: [not_null]
+      - name: player_id
+        data_tests: [not_null]
+
+  - name: dim_teams
+    description: One row per canonical team, with its usual abbreviation and games played.
+    columns:
+      - name: team_name
+        data_tests: [unique, not_null]
+      - name: team_abbreviation
+        data_tests: [unique, not_null]
+
+  - name: player_season_stats
+    description: >
+      Regular Season totals and per-game averages per player. `qualified` =
+      appeared in at least var('min_games_pct') of their current team's games.
+    columns:
+      - name: player_id
+        data_tests: [unique, not_null]
+      - name: games_played
+        data_tests: [not_null]
+      - name: qualified
+        data_tests: [not_null]
+
+  - name: leaderboards
+    description: >
+      Top players for points, rebounds, assists, steals, blocks, turnovers and
+      three-pointers made over four periods. Ties share a rank; all players tied
+      at the cutoff are listed. Order rows by display_order.
+    columns:
+      - name: period
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["latest_game_day", "last_7_days", "season_total", "season_per_game"]
+      - name: stat
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["points", "rebounds", "assists", "steals", "blocks", "turnovers", "three_pointers_made"]
+      - name: rank
+        data_tests: [not_null]
+      - name: value
+        data_tests: [not_null]
