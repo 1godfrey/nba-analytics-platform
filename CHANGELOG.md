@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.11.0...v0.12.0) (2026-12-09)
+
+
+### Features
+
+* **snowflake:** Record export result in task return value ([5b8d025](https://github.com/1godfrey/nba-analytics-platform/commit/5b8d025efddae49c6ea3c4e99a5978f83d7696a5))
+* **snowflake:** record export result in task return value; docs: describe live architecture ([6565137](https://github.com/1godfrey/nba-analytics-platform/commit/6565137c935089b267b669c1272045ef59e4796f))
+
 ## [0.11.0](https://github.com/1godfrey/nba-analytics-platform/compare/v0.10.1...v0.11.0) (2026-12-09)
 
 
