@@ -8,6 +8,13 @@ latest game day, the last 7 days, season totals and season per-game averages.
 
 **Live site:** https://nba-analytics-platform-j1hw.vercel.app
 
+> **Paused since 2026-12-23.** The daily EC2 start is disabled
+> (`ingestion_schedule_enabled = false`, which also removes the run-missing alarm)
+> and the three Snowflake tasks are suspended (`load_task_enabled` and
+> `export_task_enabled` set to `false` in the git-ignored Snowflake tfvars). The
+> site keeps showing the last export. To resume, set all three back to `true` and
+> apply the dev root (CI, on merge) and the Snowflake root (by hand).
+
 ## Current architecture (live since 2026-12-09)
 
 ```text

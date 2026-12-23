@@ -113,9 +113,10 @@ variable "termination_protection" {
 # ---- daily ingestion schedule ------------------------------------------------
 # The host's systemd timer (deploy/ec2) runs the job 15 minutes after this start.
 variable "ingestion_schedule_enabled" {
-  description = "Start the instance daily for the ingestion run."
+  description = "Start the instance daily for the ingestion run. Also controls the run-missing alarm."
   type        = bool
-  default     = true
+  # Paused 2026-12-23 at the owner's request; set back to true to resume.
+  default = false
 }
 
 variable "ingestion_schedule_expression" {
